@@ -63,12 +63,14 @@ class EmployeeDocumentTest extends TestCase
             ->assertSee('offer.pdf')
             ->assertDontSee($document->storage_path);
 
-        $this->actingAs($admin)
-            ->get(route('employees.documents.download', [$employee, $document]))
+        $downloadResponse = $this->actingAs($admin)
+            ->get(route('employees.documents.download', [$employee, $document]));
+        $downloadResponse
             ->assertOk()
             ->assertDownload('offer.pdf')
-            ->assertHeader('X-Content-Type-Options', 'nosniff')
-            ->assertHeader('Cache-Control', 'no-store, private');
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringContainsString('no-store', $downloadResponse->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', $downloadResponse->headers->get('Cache-Control'));
 
         $this->assertDatabaseHas('audit_logs', [
             'event' => 'employee.document.downloaded',

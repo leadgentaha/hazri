@@ -50,12 +50,14 @@ class EmployeePhotoTest extends TestCase
             ->assertSee(route('employees.photo.show', $employee), false)
             ->assertSee('Upload photo');
 
-        $this->actingAs($admin)
-            ->get(route('employees.photo.show', $employee))
+        $photoResponse = $this->actingAs($admin)
+            ->get(route('employees.photo.show', $employee));
+        $photoResponse
             ->assertOk()
             ->assertHeader('Content-Type', 'image/png')
-            ->assertHeader('X-Content-Type-Options', 'nosniff')
-            ->assertHeader('Cache-Control', 'no-store, private');
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringContainsString('no-store', $photoResponse->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', $photoResponse->headers->get('Cache-Control'));
 
         $this->assertDatabaseHas('audit_logs', [
             'event' => 'employee.photo.updated',

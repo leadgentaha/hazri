@@ -31,7 +31,10 @@
 - 2026-12-09: Qualified `Employee::visibleTo()` branch filters so joins cannot make `branch_id` ambiguous; dashboard department aggregates now reuse the shared scope.
 - 2026-12-09: Removed an employee-directory N+1 by eager-loading each visible department's branch label.
 - 2026-12-09: Added a synthetic 10,000-employee query-plan test; SQLite selects the existing branch/status/archive composite index for a branch-scoped active-employee count.
+- 2026-12-09: Extended the synthetic directory test to verify branch-scoped page 2 results; added and tested an authenticated-layout skip link that is keyboard-focusable.
+- 2026-12-09: Added web response security headers and private no-store caching; session cookies default to Secure under production environment configuration. Set `.env.example` to `APP_DEBUG=false` by default.
 - 2026-12-09: Owner confirmed that manually entered payroll component amounts may be finalized without an explicit policy record. Automated payroll calculations remain disabled until policy rules are supplied.
+- 2026-12-09: Applied all ten pending additive migrations to the local MySQL development schema; the previously missing manual-attendance tables now exist.
 - 2026-12-08: Owner installed Homebrew 7.0.20 at `/opt/homebrew/bin/brew`.
 - 2026-12-08: Installed PHP 8.6.0, Composer 2.11.3, Node.js 26.14.0 and npm 11.21.3 with Homebrew.
 - 2026-12-08: Verified the toolchain after loading `brew shellenv`; PHP reports `pdo_mysql`.
@@ -101,7 +104,9 @@
 - User administration: permission-gated list/search, invitations, role assignment, activation/deactivation and database audit records.
 - Organization setup: branch, department and designation creation with audit events.
 - Employee foundation: branch-scoped directory, searchable/filterable paginated profiles, create/update/archive, reporting manager references, encrypted contact fields, private photos/documents, employment history, audited offboarding/rehire, import/export and print workflows.
-- Employee query hardening: qualified `Employee::visibleTo()` branch scope, eager-loaded department branch labels and `EmployeeQueryPlanTest` covering 10,000 synthetic rows.
+- Employee query hardening: qualified `Employee::visibleTo()` branch scope, eager-loaded department branch labels and `EmployeeQueryPlanTest` covering index use and pagination with 10,000 synthetic rows.
+- Accessibility baseline: authenticated pages expose a focus-visible “Skip to main content” link and focusable main landmark.
+- Web hardening: anti-framing/content-sniffing/referrer/privacy headers, `private`/`no-store` responses and production-default Secure session cookie.
 - Leave/holiday/advance workflows: `PeopleOperationsController`, `LeaveAdvanceWorkflowTest`, leave/advance models and `2026_12_08_110000_create_leave_holiday_advance_tables.php`.
 - Hiring/letters: `HiringController`, `HrLetterController`, candidate/budget/letter models, private recruitment-document handling, `HiringAndLettersWorkflowTest` and `2026_12_08_120000_create_hiring_budget_letter_tables.php`.
 - PDF output: `barryvdh/laravel-dompdf` pinned through Composer manifest/lock; letter and payslip generation explicitly disable remote resources, embedded PHP and JavaScript.
@@ -137,7 +142,7 @@
 - Local SQLite migrations and role seed: passed after permission-cache fix; local seed contains roles/permissions only, no demo employee/user data.
 - Local MySQL 8.4 migrations and role seed: passed with a dedicated database-scoped application account.
 - Laravel baseline automated tests: passed, 2 tests / 2 assertions.
-- Current feature tests: full suite passes on isolated in-memory SQLite, 69 tests / 580 assertions.
+- Current feature tests: full suite passes on isolated in-memory SQLite, 69 tests / 594 assertions.
 - Pint: passed on application, database, route and test PHP files.
 - Latest Pint check: passed for the modified PHP files.
 - Composer validation: passed; Composer audit found no known dependency advisories.
@@ -146,7 +151,8 @@
 - Composer audit: no known dependency advisories.
 - npm audit: 0 vulnerabilities.
 - Latest Laravel route registration: passed; 103 application routes listed.
-- Latest full verification after the employee query-plan test: 69 tests / 580 assertions; Pint passed.
+- Latest full verification after security-header changes: 69 tests / 594 assertions; Pint and Vite production build passed.
+- Local application database migrations: all 17 migrations now report `Ran`; the latest ten additive migrations completed successfully.
 - After the shared employee-scope hardening and employee-directory eager-loading change, all 68 tests / 578 assertions passed. The focused employee-management suite also passed 18 tests / 131 assertions; Pint passed for the touched PHP files.
 - Laravel skeleton bootstrap checks: passed in staging (Composer install, key generation, default SQLite migrations; Composer reported no security advisories).
 
@@ -161,10 +167,10 @@
 - **Unconfirmed:** payroll period, rounding, statutory/tax assumptions, leave, advance, overtime and approval rules.
 - Payroll is a manual ledger: earnings and deductions are user-entered; the app only sums them and prevents deductions from exceeding entered earnings. The owner approved finalizing these manually entered totals. No pay frequency, absence, leave, advances, overtime, tax or statutory deduction formula is inferred.
 - Phase 6 leave balance/accrual computation and advance eligibility limits remain unimplemented pending policy.
-- Phase 9 now has a synthetic 10,000-row SQLite query-plan check but does not yet have production-scale performance measurements, a backup-restore test, or a formal accessibility/security review. Local dependency audits and automated feature tests are not substitutes for those operational checks.
+- Phase 9 now has a synthetic 10,000-row SQLite query-plan/pagination check, a keyboard skip link, response security headers and production-default secure cookies. Production-scale performance measurements, backup restoration and formal accessibility/security reviews remain unverified. Local dependency audits and automated feature tests are not substitutes for those operational checks.
 - Shadow Hoster public marketing pages describe cPanel hosting, conflicting with the user's report of StackCP. The exact product/plan and account features remain unverified; no deployment was attempted.
 - **Unconfirmed:** production branch list, devices, employee volumes and future attendance policy. Current branch-scoped users are assigned one or more branches in User management; HR Admin and Super Admin have organization-wide access.
-- Local application database currently has 7 seeded web roles and no user records after the MySQL-backed test reset. Restore the first Super Admin with the documented secure CLI command before signing in. The test bootstrap now forces PHPUnit to SQLite.
+- Local MySQL application data includes existing users; do not assume a blank database or run destructive reset/seed operations against it. PHPUnit remains isolated to in-memory SQLite.
 - No assumptions have been made for payroll or attendance rules.
 - No real employee or device data should be introduced into source control or tests.
 

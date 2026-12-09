@@ -58,8 +58,12 @@ class DashboardAnalyticsTest extends TestCase
         $manager->assignRole(Role::query()->where('name', 'branch-manager')->firstOrFail());
         $manager->branches()->attach($north);
 
-        $this->actingAs($manager)->get(route('dashboard'))
+        $response = $this->actingAs($manager)->get(route('dashboard'));
+        $response
             ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'DENY')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
             ->assertSee('href="#main-content"', false)
             ->assertSee('<main id="main-content" tabindex="-1"', false)
             ->assertSee('Active employees')
@@ -69,6 +73,8 @@ class DashboardAnalyticsTest extends TestCase
             ->assertSee('reviewed')
             ->assertDontSee('Out of scope')
             ->assertDontSee('Absent');
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', $response->headers->get('Cache-Control'));
 
     }
 

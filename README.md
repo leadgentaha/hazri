@@ -12,12 +12,14 @@ Hazri is a Laravel-based HRMS. Read [`implement.md`](implement.md), [`plan.md`](
 - Recruitment includes a candidate pipeline, private CVs, employee conversion history, hiring-budget/expense approvals and versioned HR letters with permission-checked PDF downloads.
 - Payroll is currently a manual, auditable component ledger: staff enter earning and deduction amounts; the app only totals those explicit entries. The owner approved finalizing manually entered amounts without an explicit policy record. Salary-frequency, attendance, leave, advance, tax, statutory and overtime calculations remain disabled until the organization confirms the rules. Finalized runs are locked; corrections are stored separately.
 - Dashboard counts are role- and branch-scoped. Today's attendance summarizes entered records only and does not infer absence from an unmarked employee.
+- Web responses receive anti-framing/content-sniffing/referrer/privacy headers and private no-store caching. Session cookies default to Secure when `APP_ENV=production`; verify HTTPS and proxy configuration before deployment.
 - ZKTeco K50 and all other biometric device integrations are deferred.
 - StackCP by Shadow Hoster is the reported deployment target, but the account's PHP, database and deployment capabilities are not yet verified.
 
 ## Local development
 
 Requirements: PHP 8.3 or later, Composer, Node.js/npm and a database. `.env.example` currently defaults to SQLite for local setup and automated tests.
+The example environment keeps `APP_DEBUG=false` by default. If detailed errors are needed, enable debug only in a local development environment; never expose debug pages publicly.
 
 ```bash
 composer install
