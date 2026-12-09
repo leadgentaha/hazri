@@ -1,0 +1,173 @@
+# Hazri Progress Log
+
+## Current overall status
+
+- **Status:** In progress
+- **Current phase:** Phase 5 — ZKTeco K50 Integration (deferred by owner)
+- **Project state:** Phases 1–4 are complete. Phase 5 remains explicitly deferred; StackCP compatibility is not verified, and later roadmap phases have not started.
+- **Sequence date:** 2026-12-08
+
+## Completed work
+
+- 2026-12-08: Read and interpreted `implement.md`.
+- 2026-12-08: Confirmed the workspace initially contains no application files beyond `implement.md`.
+- 2026-12-08: Created `plan.md` with exactly 10 major implementation phases.
+- 2026-12-08: Created this progress log and recorded the Step 1 baseline.
+- 2026-12-08: Performed local tool discovery.
+- 2026-12-08: Checked for Homebrew, Docker and common PHP/runtime managers. None is currently available.
+- 2026-12-08: Owner requested help installing the local environment; StackCP account capabilities remain to be verified.
+- 2026-12-08: Owner identified StackCP by Shadow Hoster as the hosting target and explicitly deferred ZKTeco K50 integration.
+- 2026-12-08: Replaced biometric-first attendance scope with manual staff entry, supervisor review and auditable correction history.
+- 2026-12-08: Kept the original 10-phase roadmap; Phase 5 is marked Deferred and excluded from current implementation.
+- 2026-12-08: Confirmed macOS 26.5.2 on Apple Silicon and Apple Command Line Tools are installed. Homebrew is not installed.
+- 2026-12-08: Updated `implement.md` and `plan.md` for manual attendance checking and deferred all ZKTeco/device work; documented StackCP as reported but not yet verified.
+- 2026-12-08: Downloaded the official Homebrew Apple Silicon installer package; Apple signature and notarization checks passed.
+- 2026-12-08: Homebrew installation was attempted using the secure admin prompt but the prompt was cancelled; the package was not installed. Owner chose to install Homebrew themselves.
+- 2026-12-08: Owner installed Homebrew 7.0.20 at `/opt/homebrew/bin/brew`.
+- 2026-12-08: Installed PHP 8.6.0, Composer 2.11.3, Node.js 26.14.0 and npm 11.21.3 with Homebrew.
+- 2026-12-08: Verified the toolchain after loading `brew shellenv`; PHP reports `pdo_mysql`.
+- 2026-12-08: Owner added Homebrew shell environment to `/Users/mac/.zprofile`; `brew --version` now succeeds in interactive zsh.
+- 2026-12-08: Installed local MySQL 8.4.13 LTS. Homebrew initializes its local root account without a password; application connections must use a separate database-scoped account.
+- 2026-12-08: Confirmed StackCP plan details are unknown for PHP/database versions, SSH/Composer, cron and document-root control; these remain deployment blockers.
+- 2026-12-08: Composer resolved Laravel 13.45.0 and Laravel skeleton v13.11.0 for local PHP 8.6; the framework's package constraints include PHP ^8.3.
+- 2026-12-08: Successfully scaffolded Laravel 13.11.0 in a temporary staging directory. Composer dependencies installed, app key generated, default SQLite migrations ran, and Composer reported no security vulnerability advisories.
+- 2026-12-08: Integrated the Laravel scaffold into the project root without overwriting `implement.md`, `plan.md` or `progress.md`; omitted generated vendor files and generic Boost agent instruction files.
+- 2026-12-08: Changed project package identity to `hazri/hrms`, set application name to Hazri and default application timezone to configurable `Asia/Karachi`.
+- 2026-12-08: Project Composer validation passed, locked dependencies installed, local APP_KEY generated, baseline tests passed (2/2), npm audit found 0 vulnerabilities, and Vite production build succeeded.
+- 2026-12-08: Completed the Step 1 audit with local architecture documented and StackCP uncertainties explicitly gated; began Phase 2 locally.
+- 2026-12-08: Evaluated authentication/permission package compatibility. Current Laravel Fortify requires Illuminate 12 and is incompatible with Laravel 13; do not install it. Spatie Permission 8.6.0 is MIT-licensed and supports PHP ^8.3 with Illuminate 12/13.
+- 2026-12-08: Installed `spatie/laravel-permission` 8.6.0 and ran `composer audit`; no known security advisories were reported.
+- 2026-12-08: Implemented login/logout, normalized email login, five-attempt per-email/IP throttling, inactive-user denial, server-side role checks, initial roles/permissions and an honest empty-state dashboard.
+- 2026-12-08: Added the requested `read-only-attendance-updater` role: read access across modules plus attendance create/update only; no employee edits, payroll approvals or role administration.
+- 2026-12-08: Added `is_active` to user records and made the default application timezone configurable with `Asia/Karachi`.
+- 2026-12-08: Foundation checks passed after formatting: 8 tests / 36 assertions, Pint, and Vite production build. Composer audit reported no known advisories; npm audit reported 0 vulnerabilities.
+- 2026-12-08: Added the interactive `hazri:admin` CLI command to create the first super administrator with validated identity, confirmed 12+ character password, hashed storage and duplicate-admin protection; no public registration is exposed.
+- 2026-12-08: Expanded foundation tests to cover secure first-admin creation and duplicate prevention. Current suite passes 10 tests / 40 assertions; Pint and Composer validation pass; Composer audit reports no advisories.
+- 2026-12-08: Started the local app for browser verification and confirmed the login page renders with accessible labels and usable controls; stopped the test server afterward.
+- 2026-12-08: Reinitialized the generated local SQLite database so it matches the updated user schema. The first role seed exposed a stale permission-cache issue; added cache invalidation between permission and role creation, and `php artisan db:seed` now succeeds with all migrations applied.
+- 2026-12-08: Implemented password reset request and token-confirmed password update using Laravel's password broker, 12-character minimum, inactive-account suppression, request throttling and the same response for known/unknown emails.
+- 2026-12-08: Password reset tests pass, including token reset and email-enumeration behavior. Current feature suite passes 13 tests / 53 assertions; Pint, Vite build and Composer audit pass.
+- 2026-12-08: Added permission-gated user listing/search, account creation with random unusable initial password and password-setup email, multi-role assignment, activation/deactivation and audit events for account changes. Self-deactivation/role changes are blocked, and the last active super administrator cannot be removed or deactivated.
+- 2026-12-08: Deactivation invalidates password-reset tokens; a previously issued token cannot reset an inactive account. Applied the audit-log migration and re-seeded roles in the local SQLite database.
+- 2026-12-08: Full suite passes 20 tests / 88 assertions; Pint, Vite production build, Composer audit and user-management route checks pass.
+- 2026-12-08: Started the local MySQL 8.4 service; created a dedicated `hazri_hrms_local` database and an app account limited to that database. Updated the ignored local `.env` with a generated credential and restricted its file permissions.
+- 2026-12-08: Applied all migrations and seeded roles/permissions on MySQL. The full suite passes against both SQLite in-memory and the isolated MySQL database: 20 tests / 88 assertions in each environment.
+- 2026-12-08: The requested administrator email was already present as an active super administrator, so no duplicate account or password change was made. Restarted the local Laravel server on `127.0.0.1:8000`; `/login` returned HTTP 200 and the shared browser restored the authenticated dashboard.
+- 2026-12-08: Marked Phase 2 complete after authentication, permissions, responsive shell, account lifecycle, password recovery, test coverage and SQLite/MySQL verification.
+- 2026-12-08: Began Phase 3. Added branch, department, designation, user-branch scope and employee tables/relationships with indexes, foreign keys, uniqueness constraints and audit events.
+- 2026-12-08: Added organization setup screens, server-side employee search/filter/pagination, employee create/profile/edit/status/archive workflows and audit logging. Employee scope is enforced on list, profile, edit, update and archive requests; branch-scoped users must be assigned branch IDs during account creation/role changes.
+- 2026-12-08: Added independent `employees.sensitive.view` protection for contact fields. Employee personal and emergency contact values are Laravel-encrypted at rest; sensitive profile views are audited. HR Admin has explicit sensitive-view permission; other roles do not receive it by default.
+- 2026-12-08: Added validation and tests for duplicate employee codes, branch/dept mismatches, manager branch/status and reporting-cycle checks, archive history, branch isolation, sensitive data boundaries, encrypted storage and organization authorization.
+- 2026-12-08: Employee list/profile/edit queries now select only permitted columns for users without sensitive-field access. Employee contact encryption migration encrypts any existing values when applied and decrypts them safely when rolled back.
+- 2026-12-08: Added `hazri:user` for secure CLI provisioning of additional accounts with an existing role, hidden password confirmation, branch assignment for employee-access roles and an audit event. Its focused command tests pass.
+- 2026-12-08: A MySQL-backed feature-test run targeted the local application database and reset its user records. Re-seeded local roles; confirmed the database currently has 7 web roles and no user records. The requested account was not partially created.
+- 2026-12-08: Pinned `phpunit.xml` database environment variables and added `tests/bootstrap.php` to force tests to in-memory SQLite. A regression test verifies the override even when the shell sets `DB_CONNECTION=mysql`.
+- 2026-12-08: The owner must recreate the first Super Admin in Terminal using `php artisan hazri:admin --name="Taha Faisal" --email="tahafaisal@gmail.com"` and enter a new password at the hidden prompt. Roles are seeded in the configured local database.
+- 2026-12-08: After the test-isolation fix, the complete SQLite suite passes: 36 tests / 165 assertions, including the isolation regression. Pint passes; prior Vite build and Composer audit remain clear.
+- 2026-12-08: Added private employee-document storage with PDF/JPG/PNG MIME and extension validation, a 10 MiB size cap, generated UUID storage names, metadata, branch-scoped download authorization, separate view/manage/archive permissions, download/upload/archive audit events and retained archive history.
+- 2026-12-08: Added a permission-gated employee-profile upload/list/download/archive UI and documented the private disk/backup boundary. Focused employee document tests pass, including mismatched extension, unsupported MIME, oversized upload, denied permissions and branch-scope cases.
+- 2026-12-08: Verified the complete suite after this work: 40 tests / 207 assertions on isolated in-memory SQLite. Pint passes for changed PHP files, and `npm run build` succeeds; the only output is the existing optional Fontaine notice.
+- 2026-12-08: Added audited editing and activation/deactivation for branches, departments and designations. Updates validate unique identifiers/names; deactivation retains employee references and blocks new employee records from using inactive settings.
+- 2026-12-08: Full suite now passes: 42 tests / 243 assertions on isolated in-memory SQLite. Organization-focused feature tests and Pint pass.
+- 2026-12-08: Added private employee photo upload/view, an encrypted employment-event history, deliberate offboarding/rehire, optional user-account linkage and inactive-account middleware. HR permissions are granular; employee account credentials remain disabled on rehire pending separate review.
+- 2026-12-08: Added employee CSV exports with branch scope, formula-cell neutralization, streamed row batching and audit records. Sensitive email/phone export requires both sensitive-view and sensitive-export permissions.
+- 2026-12-08: Added authorized printable employee profiles; personal/emergency fields are omitted unless the user has both sensitive-view and sensitive-print permissions. Sensitive print events are audited.
+- 2026-12-08: Added encrypted, owner-bound CSV import previews with a 2 MiB/250-row bound, branch/reference checks, duplicate detection, valid-row-only commit, one-time transaction processing and a row error report that omits imported data. Optional PII columns are explicitly ignored on import.
+- 2026-12-08: Focused employee CSV import/export/print tests pass: 4 tests / 45 assertions. Pint passes for the touched PHP files. Full-suite verification is still pending after the lifecycle/import additions.
+- 2026-12-08: Added effective-dated employee compensation and bank-detail history with separate view/manage/print permissions. Allowance collections and bank identifiers are encrypted at rest; sensitive views/prints are audited without logging values. Salary currency is explicitly supplied; no currency assumption is seeded.
+- 2026-12-08: Implemented branch-scoped shift configuration and dated assignments, including explicit schedule weekdays, overnight flag, optional grace/break values, assignment closure/cancellation on employee offboarding, and branch-configured attendance status labels with no defaults.
+- 2026-12-08: Implemented manual attendance with roster-only “No manual entry” display on configured shift days, entered/submitted/reviewed/returned states, duplicate prevention, encrypted notes and version snapshots, correction/review reasons, reopen actions, branch isolation, monthly reports, CSV export and print views. No automatic absence/late/overtime/holiday calculations run.
+- 2026-12-08: Final verification after financial-record changes passed: full suite 57 tests / 446 assertions; Pint; Laravel route registration; and Vite production build. Build only emitted the existing optional `fontaine` notice.
+
+## Files/modules created
+
+- `implement.md`: source implementation specification.
+- `plan.md`: 10-phase implementation roadmap and acceptance criteria.
+- `progress.md`: current status, audit, blockers and next task.
+- Laravel application scaffold: application directories, Composer manifests/lockfile, routes, config, Blade/CSS/JS assets, tests and `.env.example`.
+- Authentication and permissions: session login/logout, `LoginRequest`, rate limiter, inactive-account check, dashboard access gate, permission seeder and responsive login/dashboard views.
+- First-admin provisioning: interactive `hazri:admin` command; no default username/password is seeded.
+- Additional account provisioning: `hazri:user` command with hidden password prompt, role assignment, optional branch scope and audit record.
+- Password recovery: rate-limited reset request with non-enumerating response, inactive-account suppression and token-validated reset UI.
+- User administration: permission-gated list/search, invitations, role assignment, activation/deactivation and database audit records.
+- Organization setup: branch, department and designation creation with audit events.
+- Employee foundation: branch-scoped directory, searchable/filterable paginated profiles, create/update/archive, reporting manager references, encrypted contact fields, private photos/documents, employment history, audited offboarding/rehire, import/export and print workflows.
+
+## Environment and architecture findings
+
+- Homebrew: 7.0.20 installed at `/opt/homebrew/bin/brew`.
+- Local PHP: 8.6.0 (Homebrew); `pdo_mysql` extension present.
+- Composer: 2.11.3 (Homebrew).
+- Node.js: 26.14.0; npm: 11.21.3 (Homebrew).
+- Local MySQL server: 8.4.13 installed and running as a Homebrew service, bound to localhost for development.
+- Interactive zsh PATH now includes Homebrew after applying `brew shellenv zsh`.
+- Docker and common PHP runtime managers: unavailable.
+- Git: available (`git version 2.50.1`).
+- Hosting target reported by owner: StackCP by Shadow Hoster. Specific plan, PHP version/extensions, database version, SSH/Composer, cron, workers, storage and document-root configuration are unverified.
+- ZKTeco K50 integration: explicitly deferred by owner; no device implementation is in the current scope.
+- PHP/Composer/Node tooling is available in zsh. Laravel 13.11.0 is integrated in the project root; local `.env` and APP_KEY exist and are git-ignored.
+- StackCP PHP version and database version remain unknown, so local runtime compatibility with production is not confirmed.
+- `.env.example` defaults to SQLite for new local setups. This checkout's ignored `.env` uses a generated-credential account scoped to the `hazri_hrms_local` database; no database secret is committed.
+- Authentication decision: use Laravel's built-in authentication/session/password broker primitives with a custom Blade UI and no public registration; use Spatie Permission for roles/permissions, subject to normal dependency audit.
+- Login, logout, active-account check, per-email/IP throttle, server-side permissions, password reset and administrator account management are implemented.
+- Organization and employee foundation is implemented. Employee records support profile, contact, compensation, bank details, employment, manager, shift assignment, archive and offboarding data. Sensitive fields are permission-gated, encrypted where appropriate, and audited.
+- `README.md` documents setup, account management, scope, private document storage, mail configuration and hosting caveat; SQLite database files are git-ignored.
+- The repository should be confirmed as Git or initialized only after the actual project structure is reviewed.
+
+## Tests run
+
+- Local environment discovery command: executed.
+- Toolchain verification after loading Homebrew shell environment: passed (`PHP 8.6.0`, `Composer 2.11.3`, `Node 26.14.0`, `npm 11.21.3`, `pdo_mysql` enabled).
+- Homebrew MySQL 8.4.13 installation and local database connection: passed.
+- Local SQLite migrations and role seed: passed after permission-cache fix; local seed contains roles/permissions only, no demo employee/user data.
+- Local MySQL 8.4 migrations and role seed: passed with a dedicated database-scoped application account.
+- Laravel baseline automated tests: passed, 2 tests / 2 assertions.
+- Current feature tests: full suite passes on isolated in-memory SQLite, 57 tests / 446 assertions.
+- Pint: passed on application, database, route and test PHP files.
+- Latest Pint check: passed for the modified PHP files.
+- Composer validation: passed; Composer audit found no known dependency advisories.
+- Vite production build: passed. Vite emitted a non-fatal notice that optional `fontaine` is absent.
+- Laravel skeleton bootstrap checks: passed in staging (Composer install, key generation, default SQLite migrations; Composer reported no security advisories).
+
+## Known issues, risks and decisions
+
+- **Unverified:** StackCP PHP version/extensions and cPanel PHP selector availability.
+- **Unverified:** StackCP MySQL/MariaDB version, SSH/Composer, cron and worker support.
+- **Unverified:** domain document-root configuration and off-site backup destination.
+- The hosting facts were requested; owner confirmed each is currently unknown. Do not claim StackCP deployment compatibility until verified.
+- **Deferred:** ZKTeco K50 model, firmware and network mode are not needed unless the owner reactivates integration.
+- Official Homebrew `.pkg` signature/notarization passed. Owner installed Homebrew manually; installer downloads were cleaned up.
+- **Unconfirmed:** payroll period, rounding, statutory/tax assumptions, leave, advance, overtime and approval rules.
+- **Unconfirmed:** production branch list, devices, employee volumes and future attendance policy. Current branch-scoped users are assigned one or more branches in User management; HR Admin and Super Admin have organization-wide access.
+- Local application database currently has 7 seeded web roles and no user records after the MySQL-backed test reset. Restore the first Super Admin with the documented secure CLI command before signing in. The test bootstrap now forces PHPUnit to SQLite.
+- No assumptions have been made for payroll or attendance rules.
+- No real employee or device data should be introduced into source control or tests.
+
+## Current work
+
+- Phase 3 organization and employee workflows are complete, including effective-dated salary/bank history, private photos/documents, employment/offboarding history, branch-scoped CSV import/export and permission-aware print views.
+- Phase 4 manual attendance workflow is implemented. Branch status categories and shift workdays are explicit administrator configuration; grace/break values are stored but not used to derive attendance. Holidays, late/early thresholds, overtime and missing-attendance treatment remain owner-confirmation items; no such outcomes are inferred.
+- Phase 5 biometric device integration remains deferred and must not be implemented without explicit owner reactivation and exact device/network/hosting details.
+- Local environment provisioning: PHP/Composer/Node and MySQL 8.4 are installed. Host-specific PHP/database support still must be confirmed before deployment.
+- StackCP remains the target but its capability baseline must be verified before fixing Laravel/runtime deployment requirements.
+
+## Setup/deployment commands discovered
+
+Local runtime commands verified:
+
+```bash
+php -v
+composer --version
+php -m
+node --version
+npm --version
+```
+
+The commands work in interactive zsh after adding Homebrew's shell environment. MySQL 8.4.13 is running locally with a database-scoped Hazri development account; the StackCP database remains unverified.
+
+## Next precise action
+
+1. Keep ZKTeco/device integration deferred unless the owner explicitly reactivates Phase 5 and supplies device/network/hosting details.
+2. Verify remaining attendance policy decisions with the owner before enabling any derived lateness, absence, holiday or overtime reporting.
+3. Keep StackCP compatibility unclaimed until PHP/database versions, SSH/Composer, cron and document-root capabilities are verified.
+4. Continue to Phase 6 only when requested; leave, holiday and advance rules require owner confirmation.

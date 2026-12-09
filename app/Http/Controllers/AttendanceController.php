@@ -1,0 +1,551 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\ReopenAttendanceRecordRequest;
+use App\Http\Requests\ReviewAttendanceRecordRequest;
+use App\Http\Requests\StoreAttendanceRecordRequest;
+use App\Http\Requests\UpdateAttendanceRecordRequest;
+use App\Models\AttendanceRecord;
+use App\Models\AttendanceRecordVersion;
+use App\Models\AttendanceStatusOption;
+use App\Models\AuditLog;
+use App\Models\Branch;
+use App\Models\Department;
+use App\Models\Employee;
+use App\Models\EmployeeShiftAssignment;
+use App\Models\Shift;
+use App\Models\User;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class AttendanceController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $filters = $request->validate([
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'branch_id' => ['nullable', 'integer'],
+            'department_id' => ['nullable', 'integer'],
+            'employee_id' => ['nullable', 'integer'],
+            'shift_id' => ['nullable', 'integer'],
+        ]);
+        $date = $filters['date'] ?? today()->format('Y-m-d');
+        $branchIds = $this->visibleBranchIds($request->user());
+        $this->authorizeSelectedBranch($request->user(), $filters['branch_id'] ?? null);
+        $this->authorizeSelectedShift($request->user(), $filters['shift_id'] ?? null);
+        $this->authorizeSelectedDepartment($request->user(), $filters['department_id'] ?? null);
+
+        $recordQuery = $this->visibleRecords($request->user())
+            ->whereDate('work_date', $date)
+            ->when($filters['branch_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('branch_id', $id)))
+            ->when($filters['department_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('department_id', $id)))
+            ->when($filters['employee_id'] ?? null, fn (Builder $query, int $id) => $query->where('employee_id', $id))
+            ->when($filters['shift_id'] ?? null, fn (Builder $query, int $id) => $query->where('shift_id', $id))
+            ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'shift:id,code,name', 'statusOption:id,branch_id,code,label', 'reviewedBy:id,name'])
+            ->orderBy('shift_id')
+            ->orderBy('employee_id')
+            ->paginate(25)
+            ->withQueryString();
+
+        $weekday = CarbonImmutable::parse($date)->dayOfWeekIso;
+        $unmarkedAssignments = EmployeeShiftAssignment::query()
+            ->whereNull('cancelled_at')
+            ->whereDate('effective_from', '<=', $date)
+            ->where(fn (Builder $query) => $query->whereNull('effective_until')->orWhereDate('effective_until', '>=', $date))
+            ->whereHas('employee', function (Builder $query) use ($request, $filters): void {
+                $query->visibleTo($request->user())
+                    ->where('status', 'active')
+                    ->whereNull('archived_at')
+                    ->when($filters['branch_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('branch_id', $id))
+                    ->when($filters['department_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('department_id', $id))
+                    ->when($filters['employee_id'] ?? null, fn (Builder $builder, int $id) => $builder->whereKey($id));
+            })
+            ->whereHas('shift', function (Builder $query) use ($branchIds, $filters, $weekday): void {
+                $query->whereIn('branch_id', $branchIds)
+                    ->where('is_active', true)
+                    ->whereJsonContains('scheduled_weekdays', $weekday)
+                    ->when($filters['branch_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('branch_id', $id))
+                    ->when($filters['shift_id'] ?? null, fn (Builder $builder, int $id) => $builder->whereKey($id));
+            })
+            ->with([
+                'employee:id,employee_code,full_name,branch_id,department_id',
+                'employee.attendanceRecords' => fn ($query) => $query->whereDate('work_date', $date),
+                'shift:id,code,name,branch_id',
+            ])
+            ->orderBy('employee_id')
+            ->paginate(25, ['*'], 'unmarked')
+            ->withQueryString();
+
+        return view('attendance.index', [
+            'date' => $date,
+            'filters' => $filters,
+            'records' => $recordQuery,
+            'unmarkedAssignments' => $unmarkedAssignments,
+            'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
+            'departments' => Department::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
+            'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
+            'statusOptions' => AttendanceStatusOption::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('label')->get(),
+            'canCreate' => $request->user()->can('attendance.create'),
+        ]);
+    }
+
+    public function store(StoreAttendanceRecordRequest $request): RedirectResponse
+    {
+        $data = $request->validated();
+        $employee = Employee::query()
+            ->visibleTo($request->user())
+            ->whereKey($data['employee_id'])
+            ->where('status', 'active')
+            ->whereNull('archived_at')
+            ->firstOrFail();
+        $shift = Shift::query()
+            ->whereIn('branch_id', $this->visibleBranchIds($request->user()))
+            ->where('is_active', true)
+            ->findOrFail($data['shift_id']);
+        $this->ensureApplicableShift($employee, $shift, $data['work_date']);
+        $status = AttendanceStatusOption::query()
+            ->where('branch_id', $employee->branch_id)
+            ->where('is_active', true)
+            ->findOrFail($data['status_option_id']);
+
+        DB::transaction(function () use ($request, $data, $employee, $shift, $status): void {
+            $employee = Employee::query()
+                ->visibleTo($request->user())
+                ->whereKey($employee->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $shift = Shift::query()
+                ->whereIn('branch_id', $this->visibleBranchIds($request->user()))
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->findOrFail($shift->id);
+            $status = AttendanceStatusOption::query()
+                ->where('branch_id', $employee->branch_id)
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->findOrFail($status->id);
+            $this->ensureApplicableShift($employee, $shift, $data['work_date']);
+            if (AttendanceRecord::query()
+                ->where('employee_id', $employee->id)
+                ->where('shift_id', $shift->id)
+                ->whereDate('work_date', $data['work_date'])
+                ->exists()) {
+                throw ValidationException::withMessages([
+                    'employee_id' => 'An attendance record already exists for this employee, date and shift.',
+                ]);
+            }
+
+            $record = AttendanceRecord::query()->create([
+                'employee_id' => $employee->id,
+                'shift_id' => $shift->id,
+                'status_option_id' => $status->id,
+                'work_date' => $data['work_date'],
+                'check_in' => $data['check_in'] ?? null,
+                'check_out' => $data['check_out'] ?? null,
+                'note' => $data['note'] ?? null,
+                'workflow_state' => 'entered',
+                'entered_by' => $request->user()->id,
+            ]);
+            $this->appendVersion($record, 'created', $request->user()->id);
+            $this->recordAudit($request, 'attendance.created', $record, [
+                'shift_id' => $shift->id,
+                'status_option_id' => $status->id,
+                'work_date' => $data['work_date'],
+            ]);
+        });
+
+        return redirect()->route('attendance.index', ['date' => $data['work_date']])
+            ->with('status', 'Manual attendance record entered.');
+    }
+
+    public function show(Request $request, AttendanceRecord $record): View
+    {
+        $record = $this->findVisibleRecord($request->user(), $record->id)
+            ->load([
+                'employee:id,employee_code,full_name,branch_id,department_id',
+                'employee.branch:id,name',
+                'employee.department:id,name',
+                'shift:id,code,name,branch_id',
+                'statusOption',
+                'enteredBy:id,name',
+                'reviewedBy:id,name',
+                'versions.actor:id,name',
+            ]);
+        $statuses = AttendanceStatusOption::query()
+            ->where('branch_id', $record->employee->branch_id)
+            ->where(fn (Builder $query) => $query->where('is_active', true)->orWhereKey($record->status_option_id))
+            ->orderBy('label')
+            ->get();
+
+        return view('attendance.show', [
+            'record' => $record,
+            'statuses' => $statuses,
+            'canUpdate' => $request->user()->can('attendance.update')
+                && in_array($record->workflow_state, ['entered', 'returned'], true),
+            'canSubmit' => $request->user()->can('attendance.submit') && $record->workflow_state === 'entered',
+            'canReview' => $request->user()->can('attendance.review')
+                && in_array($record->workflow_state, ['submitted', 'reviewed'], true),
+        ]);
+    }
+
+    public function update(UpdateAttendanceRecordRequest $request, AttendanceRecord $record): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $record): void {
+            $record = $this->visibleRecords($request->user())
+                ->whereKey($record->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            abort_unless(in_array($record->workflow_state, ['entered', 'returned'], true), 409, 'Only entered or returned records can be corrected.');
+            $data = $request->validated();
+            $employee = $record->employee()->firstOrFail();
+            $status = AttendanceStatusOption::query()
+                ->where('branch_id', $employee->branch_id)
+                ->whereKey($data['status_option_id'])
+                ->firstOrFail();
+            abort_unless($status->is_active || $status->id === $record->status_option_id, 422, 'Choose an active attendance status.');
+
+            $this->appendVersion($record, 'corrected', $request->user()->id, $data['correction_reason']);
+            $record->update([
+                'status_option_id' => $status->id,
+                'check_in' => $data['check_in'] ?? null,
+                'check_out' => $data['check_out'] ?? null,
+                'note' => $data['note'] ?? null,
+                'workflow_state' => 'entered',
+                'submitted_at' => null,
+            ]);
+            $this->recordAudit($request, 'attendance.corrected', $record, [
+                'status_option_id' => $status->id,
+                'reason_recorded' => true,
+            ]);
+        });
+
+        return redirect()->route('attendance.show', $record)
+            ->with('status', 'Correction saved. The record is ready for submission.');
+    }
+
+    public function submit(Request $request, AttendanceRecord $record): RedirectResponse
+    {
+        abort_unless($request->user()->can('attendance.submit'), 403);
+        DB::transaction(function () use ($request, $record): void {
+            $record = $this->visibleRecords($request->user())->whereKey($record->id)->lockForUpdate()->firstOrFail();
+            abort_unless($record->workflow_state === 'entered', 409, 'Only entered records can be submitted.');
+            $this->appendVersion($record, 'submitted', $request->user()->id);
+            $record->update([
+                'workflow_state' => 'submitted',
+                'submitted_at' => now(),
+            ]);
+            $this->recordAudit($request, 'attendance.submitted', $record);
+        });
+
+        return redirect()->route('attendance.show', $record)->with('status', 'Attendance submitted for review.');
+    }
+
+    public function review(ReviewAttendanceRecordRequest $request, AttendanceRecord $record): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $record): void {
+            $record = $this->visibleRecords($request->user())->whereKey($record->id)->lockForUpdate()->firstOrFail();
+            abort_unless($record->workflow_state === 'submitted', 409, 'Only submitted records can be reviewed.');
+            $data = $request->validated();
+            $this->appendVersion($record, $data['decision'], $request->user()->id, $data['reason'] ?? null);
+            $record->update([
+                'workflow_state' => $data['decision'],
+                'reviewed_by' => $request->user()->id,
+                'reviewed_at' => now(),
+            ]);
+            $this->recordAudit($request, 'attendance.'.$data['decision'], $record, [
+                'reason_recorded' => isset($data['reason']),
+            ]);
+        });
+
+        return redirect()->route('attendance.show', $record)->with('status', 'Attendance review recorded.');
+    }
+
+    public function reopen(ReopenAttendanceRecordRequest $request, AttendanceRecord $record): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $record): void {
+            $record = $this->visibleRecords($request->user())->whereKey($record->id)->lockForUpdate()->firstOrFail();
+            abort_unless($record->workflow_state === 'reviewed', 409, 'Only reviewed records can be reopened.');
+            $data = $request->validated();
+            $this->appendVersion($record, 'reopened', $request->user()->id, $data['reason']);
+            $record->update(['workflow_state' => 'returned']);
+            $this->recordAudit($request, 'attendance.reopened', $record, ['reason_recorded' => true]);
+        });
+
+        return redirect()->route('attendance.show', $record)->with('status', 'Reviewed record reopened for correction.');
+    }
+
+    public function monthly(Request $request): View
+    {
+        $filters = $this->validateReportFilters($request);
+        $month = $filters['month'] ?? now()->format('Y-m');
+        $query = $this->monthlyQuery($request->user(), $filters, $month);
+        $start = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01');
+        $summary = (clone $query)
+            ->join('attendance_status_options', 'attendance_status_options.id', '=', 'attendance_records.status_option_id')
+            ->select('attendance_status_options.code', 'attendance_status_options.label', DB::raw('COUNT(*) as record_count'))
+            ->groupBy('attendance_status_options.code', 'attendance_status_options.label')
+            ->orderBy('attendance_status_options.label')
+            ->get();
+
+        return view('attendance.monthly', [
+            'month' => $month,
+            'summary' => $summary,
+            'records' => $query->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,code,name', 'statusOption:id,code,label'])
+                ->orderBy('work_date')
+                ->orderBy('employee_id')
+                ->paginate(50)
+                ->withQueryString(),
+            'branches' => Branch::query()->whereIn('id', $this->visibleBranchIds($request->user()))->where('is_active', true)->orderBy('name')->get(),
+            'departments' => Department::query()->whereIn('branch_id', $this->visibleBranchIds($request->user()))->orderBy('name')->get(),
+            'filters' => $filters,
+        ]);
+    }
+
+    public function exportMonthly(Request $request): StreamedResponse
+    {
+        abort_unless($request->user()->can('attendance.export'), 403);
+        $filters = $this->validateReportFilters($request);
+        $month = $filters['month'] ?? now()->format('Y-m');
+        $query = $this->monthlyQuery($request->user(), $filters, $month)
+            ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,code,name', 'statusOption:id,code,label']);
+        $count = (clone $query)->count();
+        $this->recordExportAudit($request, 'attendance.exported', $count, $month, $filters);
+
+        return response()->streamDownload(function () use ($query): void {
+            $output = fopen('php://output', 'w');
+            if ($output === false) {
+                throw new \RuntimeException('Unable to open the attendance export stream.');
+            }
+
+            $fields = ['employee_code', 'employee_name', 'branch', 'department', 'shift', 'work_date', 'status_code', 'status_label', 'check_in', 'check_out', 'workflow_state'];
+            if (fputcsv($output, $fields, ',', '"', '') === false) {
+                throw new \RuntimeException('Unable to write the attendance export header.');
+            }
+            $query->chunkById(500, function ($records) use ($output): void {
+                foreach ($records as $record) {
+                    $row = [
+                        $record->employee->employee_code,
+                        $record->employee->full_name,
+                        $record->employee->branch->name,
+                        $record->employee->department?->name ?? '',
+                        $record->shift->name,
+                        $record->work_date->format('Y-m-d'),
+                        $record->statusOption->code,
+                        $record->statusOption->label,
+                        $record->check_in ? substr($record->check_in, 0, 5) : '',
+                        $record->check_out ? substr($record->check_out, 0, 5) : '',
+                        $record->workflow_state,
+                    ];
+                    if (fputcsv($output, array_map(fn (string $cell): string => $this->safeCsvCell($cell), $row), ',', '"', '') === false) {
+                        throw new \RuntimeException('Unable to write an attendance export row.');
+                    }
+                }
+            });
+            fclose($output);
+        }, "attendance-{$month}.csv", ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function printMonthly(Request $request): View
+    {
+        abort_unless($request->user()->can('attendance.print'), 403);
+        $filters = $this->validateReportFilters($request);
+        $month = $filters['month'] ?? now()->format('Y-m');
+        $query = $this->monthlyQuery($request->user(), $filters, $month);
+        $this->recordExportAudit($request, 'attendance.printed', (clone $query)->count(), $month, $filters);
+
+        return view('attendance.print-monthly', [
+            'month' => $month,
+            'records' => $query
+                ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,name', 'statusOption:id,code,label'])
+                ->lazyById(500),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateReportFilters(Request $request): array
+    {
+        $filters = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'branch_id' => ['nullable', 'integer'],
+            'department_id' => ['nullable', 'integer'],
+            'employee_id' => ['nullable', 'integer'],
+            'shift_id' => ['nullable', 'integer'],
+        ]);
+        $this->authorizeSelectedBranch($request->user(), $filters['branch_id'] ?? null);
+        $this->authorizeSelectedDepartment($request->user(), $filters['department_id'] ?? null);
+        $this->authorizeSelectedShift($request->user(), $filters['shift_id'] ?? null);
+
+        return $filters;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function monthlyQuery(User $user, array $filters, string $month): Builder
+    {
+        $start = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01')->startOfMonth();
+        $end = $start->endOfMonth();
+
+        return $this->visibleRecords($user)
+            ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
+            ->when($filters['branch_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('branch_id', $id)))
+            ->when($filters['department_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('department_id', $id)))
+            ->when($filters['employee_id'] ?? null, fn (Builder $query, int $id) => $query->where('employee_id', $id))
+            ->when($filters['shift_id'] ?? null, fn (Builder $query, int $id) => $query->where('shift_id', $id));
+    }
+
+    private function visibleRecords(User $user): Builder
+    {
+        return AttendanceRecord::query()->whereHas('employee', fn (Builder $query) => $query->visibleTo($user));
+    }
+
+    private function findVisibleRecord(User $user, int $recordId): AttendanceRecord
+    {
+        return $this->visibleRecords($user)->findOrFail($recordId);
+    }
+
+    private function ensureApplicableShift(Employee $employee, Shift $shift, string $workDate): void
+    {
+        abort_unless(
+            $employee->status === 'active'
+                && $employee->archived_at === null
+                && $shift->is_active
+                && $shift->branch_id === $employee->branch_id
+                && ($shift->department_id === null || $shift->department_id === $employee->department_id)
+                && EmployeeShiftAssignment::query()
+                    ->where('employee_id', $employee->id)
+                    ->where('shift_id', $shift->id)
+                    ->whereDate('effective_from', '<=', $workDate)
+                    ->where(fn (Builder $query) => $query->whereNull('effective_until')->orWhereDate('effective_until', '>=', $workDate))
+                    ->whereNull('cancelled_at')
+                    ->lockForUpdate()
+                    ->exists(),
+            422,
+            'The employee must have an active assignment to this shift on the selected work date.',
+        );
+    }
+
+    private function authorizeSelectedBranch(User $user, mixed $branchId): void
+    {
+        if ($branchId !== null) {
+            abort_unless(in_array((int) $branchId, $this->visibleBranchIds($user), true), 404);
+        }
+    }
+
+    private function authorizeSelectedDepartment(User $user, mixed $departmentId): void
+    {
+        if ($departmentId === null) {
+            return;
+        }
+        $department = Department::query()->findOrFail($departmentId);
+        $this->authorizeSelectedBranch($user, $department->branch_id);
+    }
+
+    private function authorizeSelectedShift(User $user, mixed $shiftId): void
+    {
+        if ($shiftId === null) {
+            return;
+        }
+        $shift = Shift::query()->findOrFail($shiftId);
+        $this->authorizeSelectedBranch($user, $shift->branch_id);
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function visibleBranchIds(User $user): array
+    {
+        if ($user->hasAnyRole(['super-admin', 'hr-admin'])) {
+            return Branch::query()->pluck('id')->all();
+        }
+
+        return $user->branches()->pluck('branches.id')->all();
+    }
+
+    private function appendVersion(
+        AttendanceRecord $record,
+        string $action,
+        int $actorId,
+        ?string $reason = null,
+    ): void {
+        $snapshot = [
+            'employee_id' => $record->employee_id,
+            'shift_id' => $record->shift_id,
+            'work_date' => $record->work_date->format('Y-m-d'),
+            'status_option_id' => $record->status_option_id,
+            'check_in' => $record->check_in,
+            'check_out' => $record->check_out,
+            'note' => $record->note,
+            'workflow_state' => $record->workflow_state,
+            'submitted_at' => $record->submitted_at?->toIso8601String(),
+            'reviewed_by' => $record->reviewed_by,
+            'reviewed_at' => $record->reviewed_at?->toIso8601String(),
+        ];
+        if ($reason !== null) {
+            $snapshot['reason'] = $reason;
+        }
+
+        $versionNumber = (int) $record->versions()->max('version_number') + 1;
+        AttendanceRecordVersion::query()->create([
+            'attendance_record_id' => $record->id,
+            'version_number' => $versionNumber,
+            'action' => $action,
+            'snapshot' => $snapshot,
+            'actor_id' => $actorId,
+            'created_at' => now(),
+        ]);
+    }
+
+    private function recordAudit(
+        Request $request,
+        string $event,
+        AttendanceRecord $record,
+        array $properties = [],
+    ): void {
+        AuditLog::query()->create([
+            'actor_id' => $request->user()->id,
+            'event' => $event,
+            'subject_type' => AttendanceRecord::class,
+            'subject_id' => $record->id,
+            'properties' => $properties,
+            'ip_address' => $request->ip(),
+            'created_at' => now(),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function recordExportAudit(Request $request, string $event, int $count, string $month, array $filters): void
+    {
+        AuditLog::query()->create([
+            'actor_id' => $request->user()->id,
+            'event' => $event,
+            'subject_type' => User::class,
+            'subject_id' => $request->user()->id,
+            'properties' => [
+                'row_count' => $count,
+                'month' => $month,
+                'filters' => array_intersect_key($filters, array_flip(['branch_id', 'department_id', 'employee_id', 'shift_id'])),
+            ],
+            'ip_address' => $request->ip(),
+            'created_at' => now(),
+        ]);
+    }
+
+    private function safeCsvCell(string $value): string
+    {
+        return preg_match('/^[\x00-\x20]*[=+\-@]/', $value) === 1
+            ? "'".$value
+            : $value;
+    }
+}

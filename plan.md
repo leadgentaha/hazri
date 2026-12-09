@@ -1,0 +1,125 @@
+# Hazri Implementation Plan
+
+## Status legend
+- **Not started**
+- **In progress**
+- **Blocked**
+- **Deferred**
+- **Complete**
+
+This plan is the required implementation roadmap. It contains exactly 10 major phases. Phase 5 is retained in the original sequence but deferred by the owner; manual attendance checking is in scope instead.
+
+## Phase 1 — Repository, Hosting and Architecture Audit
+
+- **Status:** Complete
+- **Objective:** Establish a verified implementation and deployment baseline.
+- **Scope:** Inspect repository state, local and cPanel PHP/database/tooling capabilities, integration network architecture, and security/deployment assumptions.
+- **Dependencies:** Existing repository (none in current workspace); owner-provided hosting details. StackCP by Shadow Hoster is the reported target; exact plan capabilities remain unverified.
+- **Tasks:**
+  - Inventory the workspace and application state.
+  - Record PHP, Composer, database, SSH, cron, queue, extension and document-root capabilities.
+  - Record ZKTeco as deferred; no model, firmware or network details are required for current delivery.
+  - Choose a compatible maintained Laravel release and database engine.
+  - Define module boundaries, branch scoping, audit, file storage and deployment architecture.
+- **Expected deliverables:** Architecture decisions, hosting constraints, unresolved questions and this 10-phase plan.
+- **Test strategy:** Verify the local runtime and scaffold; request host capabilities and record unknowns. Validate hosting-specific assumptions before deployment.
+- **Definition of done:** Repository and architecture baseline, local requirements and unresolved hosting facts are documented. StackCP deployment compatibility remains explicitly gated until the account capabilities are verified.
+
+## Phase 2 — Foundation, Design System and Authentication
+
+- **Status:** Complete
+- **Objective:** Create the secure application shell and identity foundation.
+- **Scope:** Laravel setup, database environment, Vite/Tailwind/Alpine/Preline or justified alternatives, login/logout/password reset, sessions, users, roles, permissions, layout and testing.
+- **Dependencies:** Phase 1 Laravel/PHP/database decisions.
+- **Tasks:** Scaffold Laravel; configure environment and database; add permissions and policies; build shared layout; implement administrator account provisioning, role assignment and deactivation; set up formatting and test runners.
+- **Expected deliverables:** Secure login, responsive shell, role-aware navigation, reusable UI patterns, initial roles, audited user administration and password-setup invitations.
+- **Test strategy:** Authentication, session regeneration/logout, rate limiting, authorization boundaries, role isolation, user invitations, last-admin protection and audited account changes.
+- **Definition of done:** Foundation tests pass and permissions are enforced in server-side routes/actions.
+
+## Phase 3 — Organization Structure and Employee Management
+
+- **Status:** Complete
+- **Objective:** Implement the organization and employee lifecycle.
+- **Scope:** Organization settings, branches, departments, designations, employees, profiles, directory, former employees, offboarding, private documents, imports/exports and printing.
+- **Dependencies:** Phase 2 authentication and authorization.
+- **Tasks:** Create normalized migrations and relationships; implement policies and Form Requests; build lifecycle, document, photo, import/export, print and audit workflows. Assign branch scopes to users and enforce them in employee queries and mutations. Support organization setting edits and non-destructive deactivation. Store employee files privately with validated uploads, permission-gated branch-scoped access and retained archive history.
+- **Expected deliverables:** Working organization and employee modules with secure branch-scoped records. Implemented slices include organization setup/editing/deactivation, employee directory/profile CRUD, archive and employment history, offboarding/rehire, field-level encrypted contact data, effective-dated salary/bank records, private employee documents/photos, previewed CSV imports, scoped/sensitive-aware exports and authorized print views.
+- **Test strategy:** Lifecycle, duplicate IDs, invalid references, branch isolation, private-file upload/download, import preview/duplicate/error handling, export/print permission boundaries and audit tests.
+- **Definition of done:** End-to-end employee workflows pass validation, authorization, document and audit acceptance tests.
+
+## Phase 4 — Shifts, Manual Attendance Checking and Reports
+
+- **Status:** Complete
+- **Objective:** Provide a reliable staff-entered and supervisor-reviewed attendance workflow with auditable history.
+- **Scope:** Shifts, assignments, configurable attendance rules, daily manual attendance, review/correction history, exception handling and reports. Biometric punch ingestion is out of current scope.
+- **Dependencies:** Phase 3 employees and organization records.
+- **Tasks:** Implement branch-scoped shifts, effective-dated assignments and configurable branch attendance labels. Implement employee/date/shift manual records, unmarked roster visibility without absence inference, entered/submitted/reviewed/returned states, supervisor review/reopen, correction reasons and encrypted version history, duplicate prevention, monthly reports, exports and print views.
+- **Expected deliverables:** Manual attendance workflow and role-scoped daily/monthly reports. No default attendance statuses/workdays or automatic late/absence/overtime calculations are enabled.
+- **Test strategy:** Duplicate prevention, branch isolation, review permissions, correction history, missing/unmarked records, date/shift edge cases and confirmed attendance rules.
+- **Definition of done:** Manual entries and review/correction actions are auditable, role/branch scoped and covered by tests. Payroll only consumes reviewed attendance according to owner-confirmed rules; payroll consumption is not implemented.
+
+## Phase 5 — ZKTeco K50 Integration (Deferred)
+
+- **Status:** Deferred
+- **Objective:** No device integration work is authorized in the current scope.
+- **Scope:** Excluded until the owner explicitly reactivates this phase.
+- **Dependencies:** Explicit owner approval; exact device model/firmware; verified StackCP/network constraints; completed attendance foundation.
+- **Tasks:** None while deferred. Continue with manual attendance checking in Phase 4.
+- **Expected deliverables:** None in current scope; if reactivated, a hardware-tested integration or a documented blocker.
+- **Test strategy:** Not applicable while deferred; if reactivated, test actual hardware, idempotency, connectivity failures, retries, authorization and secret handling.
+- **Definition of done:** Remains deferred until reactivated. Once authorized, complete only after real-device verification or explicit documented blocker.
+
+## Phase 6 — Leave, Holidays and Advances
+
+- **Status:** Not started
+- **Objective:** Implement time-off and advance salary workflows.
+- **Scope:** Leave types/policies/balances, requests and approvals, holidays, calendars, advances and repayment ledgers.
+- **Dependencies:** Phases 3-4 employee, attendance and shift data; owner confirmations for leave and advance rules.
+- **Tasks:** Implement overlap/balance validation and approval transactions; configurable 50% eligible basis; installment and payroll deduction ledgers.
+- **Expected deliverables:** Auditable leave and advance workflows.
+- **Test strategy:** Accrual, overlap, approval, balance, repayment, duplicate deduction and branch-scope tests.
+- **Definition of done:** Workflow and financial ledger tests pass with no silently edited balances or duplicate advances/deductions.
+
+## Phase 7 — Payroll and Salary Slips
+
+- **Status:** Not started
+- **Objective:** Produce reproducible, locked and auditable payroll.
+- **Scope:** Salary structures, effective dates, attendance-based calculations, earnings/deductions, drafts, approvals, finalization, payments, adjustments and PDFs.
+- **Dependencies:** Phases 3, 4 and 6; owner-confirmed payroll and advance rules.
+- **Tasks:** Implement calculation service, snapshotting, transaction locking, duplicate-run prevention, reversal/adjustment workflow and salary-slip PDFs.
+- **Expected deliverables:** Tested payroll preview/finalization and reconciliations.
+- **Test strategy:** Rounding, components, unpaid leave, absence/overtime, advances, duplicate runs, adjustment/reversal and PDF tests.
+- **Definition of done:** Payroll is reproducible and locked after finalization with controlled, auditable correction paths.
+
+## Phase 8 — Hiring, Hiring Budget and HR Letters
+
+- **Status:** Not started
+- **Objective:** Complete recruitment and HR document workflows.
+- **Scope:** Candidate pipeline, private CVs, hiring budgets, approval/audit history, letter templates, placeholders, numbering, issuance and PDFs.
+- **Dependencies:** Phases 2-3 for identity/organization; owner-confirmed recruitment and letter rules.
+- **Tasks:** Implement candidate lifecycle and employee conversion; private recruitment files; budgets and utilization; letter versioning and issuance.
+- **Expected deliverables:** Permission-controlled recruitment, budget and letter modules.
+- **Test strategy:** Candidate conversion, CV authorization, budget variance/permissions, template placeholders and PDF/print tests.
+- **Definition of done:** Hiring and official document workflows retain history and pass permission/version tests.
+
+## Phase 9 — Analytics, Hardening and Performance
+
+- **Status:** Not started
+- **Objective:** Deliver role-aware reporting and release-grade reliability.
+- **Scope:** Dashboard, operational analytics, query optimization, pagination, queues, security review, accessibility, backups and performance.
+- **Dependencies:** Phases 2-8 for real data surfaces.
+- **Tasks:** Build database-driven dashboard; inspect indexes/query plans/N+1 behavior; conduct dependency, security and responsive reviews; restore-test backups.
+- **Expected deliverables:** Measured performance, security findings disposition and restored-backup evidence.
+- **Test strategy:** Realistic dataset, authorization, exports, large pagination, backup restore, dependency audit and accessibility checks.
+- **Definition of done:** Critical/high findings are resolved or explicitly risk-accepted, and operational acceptance tests pass.
+
+## Phase 10 — Production Deployment and Handover
+
+- **Status:** Not started
+- **Objective:** Deploy and hand over a supported production system.
+- **Scope:** cPanel configuration, HTTPS, environment, migrations, first super admin, private storage, cron, queue, backups, monitoring, smoke tests and guides.
+- **Dependencies:** Phase 9; verified StackCP/cPanel capabilities. K50 capabilities are required only if the owner reactivates Phase 5.
+- **Tasks:** Configure public document root; run migrations; configure scheduled jobs and bounded workers; create secure operations/users; document rollback and backups.
+- **Expected deliverables:** Production deployment, smoke-test evidence, administrator/user/device/deployment guides and known limitations.
+- **Test strategy:** Production smoke tests, permission checks, HTTPS/debug verification, backup restore and scheduled-work/queue checks.
+- **Definition of done:** Deployment is usable and secure, all critical paths are verified, and remaining exceptions are documented and accepted.
