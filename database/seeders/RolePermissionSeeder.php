@@ -153,6 +153,7 @@ class RolePermissionSeeder extends Seeder
                 'employees.bank.view', 'employees.bank.print',
                 'attendance.view',
                 'advances.view', 'advances.disburse', 'advances.repay',
+                'employees.salary.print',
                 'payroll.view', 'payroll.create', 'payroll.review', 'payroll.approve',
                 'payroll.finalize', 'payroll.mark-paid', 'payroll.export', 'payroll.print',
             ],

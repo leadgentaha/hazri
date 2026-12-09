@@ -19,7 +19,7 @@ return new class extends Migration
             $table->date('applied_on');
             $table->string('source', 100)->nullable();
             $table->decimal('experience_years', 5, 2)->nullable();
-            $table->decimal('expected_salary', 14, 2)->nullable();
+            $table->longText('expected_salary')->nullable();
             $table->char('currency_code', 3)->nullable();
             $table->string('status', 24)->default('applied')->index();
             $table->text('notes')->nullable();

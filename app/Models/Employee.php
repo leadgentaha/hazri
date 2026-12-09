@@ -52,7 +52,7 @@ class Employee extends Model
             return $query;
         }
 
-        return $query->whereIn('branch_id', $user->branches()->select('branches.id'));
+        return $query->whereIn($query->qualifyColumn('branch_id'), $user->branches()->select('branches.id'));
     }
 
     public function branch(): BelongsTo
@@ -113,6 +113,11 @@ class Employee extends Model
     public function advances(): HasMany
     {
         return $this->hasMany(EmployeeAdvance::class);
+    }
+
+    public function letters(): HasMany
+    {
+        return $this->hasMany(EmployeeLetter::class);
     }
 
     public function user(): BelongsTo

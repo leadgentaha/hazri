@@ -14,6 +14,7 @@ use App\Http\Controllers\EmployeePhotoController;
 use App\Http\Controllers\HiringController;
 use App\Http\Controllers\HrLetterController;
 use App\Http\Controllers\OrganizationController;
+use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\PeopleOperationsController;
 use App\Http\Controllers\ShiftController;
 use Illuminate\Support\Facades\Route;
@@ -94,8 +95,20 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/', [HrLetterController::class, 'index'])->middleware('can:letters.view')->name('index');
         Route::post('/templates', [HrLetterController::class, 'storeTemplate'])->middleware('can:letters.create')->name('templates.store');
         Route::post('/', [HrLetterController::class, 'issue'])->middleware('can:letters.issue')->name('issue');
+        Route::get('/{letter}/pdf', [HrLetterController::class, 'downloadPdf'])->middleware('can:letters.download')->name('pdf');
         Route::get('/{letter}/print', [HrLetterController::class, 'print'])->middleware('can:letters.download')->name('print');
         Route::post('/{letter}/revoke', [HrLetterController::class, 'revoke'])->middleware('can:letters.revoke')->name('revoke');
+    });
+    Route::prefix('payroll')->name('payroll.')->group(function (): void {
+        Route::get('/', [PayrollController::class, 'index'])->middleware('can:payroll.view')->name('index');
+        Route::get('/runs/{run}', [PayrollController::class, 'show'])->middleware('can:payroll.view')->name('runs.show');
+        Route::post('/runs', [PayrollController::class, 'storeRun'])->middleware('can:payroll.create')->name('runs.store');
+        Route::post('/runs/{run}/items', [PayrollController::class, 'storeItem'])->middleware('can:payroll.create')->name('items.store');
+        Route::post('/runs/{run}/items/{item}/components', [PayrollController::class, 'storeComponent'])->middleware('can:payroll.create')->name('components.store');
+        Route::delete('/runs/{run}/items/{item}/components/{component}', [PayrollController::class, 'deleteComponent'])->middleware('can:payroll.create')->name('components.destroy');
+        Route::post('/runs/{run}/items/{item}/adjustments', [PayrollController::class, 'storeAdjustment'])->middleware('can:payroll.create')->name('adjustments.store');
+        Route::post('/runs/{run}/transition/{action}', [PayrollController::class, 'transition'])->name('runs.transition');
+        Route::get('/runs/{run}/items/{item}/slip', [PayrollController::class, 'slip'])->middleware('can:payroll.print')->name('slip');
     });
     Route::prefix('organization')->name('organization.')->middleware('can:organization.manage')->group(function (): void {
         Route::get('/', [OrganizationController::class, 'index'])->name('index');

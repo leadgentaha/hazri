@@ -54,7 +54,7 @@ This plan is the required implementation roadmap. It contains exactly 10 major p
 - **Scope:** Shifts, assignments, configurable attendance rules, daily manual attendance, review/correction history, exception handling and reports. Biometric punch ingestion is out of current scope.
 - **Dependencies:** Phase 3 employees and organization records.
 - **Tasks:** Implement branch-scoped shifts, effective-dated assignments and configurable branch attendance labels. Implement employee/date/shift manual records, unmarked roster visibility without absence inference, entered/submitted/reviewed/returned states, supervisor review/reopen, correction reasons and encrypted version history, duplicate prevention, monthly reports, exports and print views.
-- **Expected deliverables:** Manual attendance workflow and role-scoped daily/monthly reports. No default attendance statuses/workdays or automatic late/absence/overtime calculations are enabled.
+- **Expected deliverables:** Manual attendance workflow and role-scoped daily/monthly reports. Payroll may retain snapshots of reviewed attendance, but no default attendance statuses/workdays or automatic late/absence/overtime calculations are enabled.
 - **Test strategy:** Duplicate prevention, branch isolation, review permissions, correction history, missing/unmarked records, date/shift edge cases and confirmed attendance rules.
 - **Definition of done:** Manual entries and review/correction actions are auditable, role/branch scoped and covered by tests. Payroll only consumes reviewed attendance according to owner-confirmed rules; payroll consumption is not implemented.
 
@@ -71,47 +71,47 @@ This plan is the required implementation roadmap. It contains exactly 10 major p
 
 ## Phase 6 — Leave, Holidays and Advances
 
-- **Status:** Not started
+- **Status:** In progress
 - **Objective:** Implement time-off and advance salary workflows.
 - **Scope:** Leave types/policies/balances, requests and approvals, holidays, calendars, advances and repayment ledgers.
 - **Dependencies:** Phases 3-4 employee, attendance and shift data; owner confirmations for leave and advance rules.
-- **Tasks:** Implement overlap/balance validation and approval transactions; configurable 50% eligible basis; installment and payroll deduction ledgers.
+- **Tasks:** Implemented branch-scoped leave types/requests, overlap checks, approval history, holidays, advances and explicit repayment entries. Leave balance/accrual calculations, advance eligibility caps and payroll deductions remain disabled pending owner policy.
 - **Expected deliverables:** Auditable leave and advance workflows.
 - **Test strategy:** Accrual, overlap, approval, balance, repayment, duplicate deduction and branch-scope tests.
-- **Definition of done:** Workflow and financial ledger tests pass with no silently edited balances or duplicate advances/deductions.
+- **Definition of done:** Request and repayment workflow tests pass with no silently edited balances or duplicate advances/deductions. Balance/accrual features remain incomplete until policy is confirmed.
 
 ## Phase 7 — Payroll and Salary Slips
 
-- **Status:** Not started
+- **Status:** In progress
 - **Objective:** Produce reproducible, locked and auditable payroll.
-- **Scope:** Salary structures, effective dates, attendance-based calculations, earnings/deductions, drafts, approvals, finalization, payments, adjustments and PDFs.
+- **Scope:** Salary structures, effective dates, reviewed-attendance snapshots, manually entered earning/deduction components, drafts, separate review/approval/finalization, payment recording, separate adjustments and PDF slips. Automated salary, attendance, leave, advance, tax, statutory and overtime calculations are disabled pending owner rules.
 - **Dependencies:** Phases 3, 4 and 6; owner-confirmed payroll and advance rules.
-- **Tasks:** Implement calculation service, snapshotting, transaction locking, duplicate-run prevention, reversal/adjustment workflow and salary-slip PDFs.
-- **Expected deliverables:** Tested payroll preview/finalization and reconciliations.
-- **Test strategy:** Rounding, components, unpaid leave, absence/overtime, advances, duplicate runs, adjustment/reversal and PDF tests.
-- **Definition of done:** Payroll is reproducible and locked after finalization with controlled, auditable correction paths.
+- **Tasks:** Implemented manual component ledger, encrypted compensation/attendance snapshots, transaction-locked state transitions, branch-scoped duplicate-run prevention, adjustments that do not mutate finalized records and permission-checked PDF slips. Owner confirmed that manually entered amounts may be finalized without an explicit policy record; all automated payroll calculations remain disabled.
+- **Expected deliverables:** Tested manual payroll workflow. Automated payroll calculation/reconciliation awaits owner-confirmed policy.
+- **Test strategy:** Test exact-cent component totals, deductions not exceeding earnings, duplicate periods, branch scope, separate approvals, immutable finalized runs, adjustments and PDF authorization/rendering. Do not invent payroll formula tests.
+- **Definition of done:** Manual payroll is reproducible and locked after finalization with controlled, auditable correction paths. Automated calculations remain blocked until policy is approved.
 
 ## Phase 8 — Hiring, Hiring Budget and HR Letters
 
-- **Status:** Not started
+- **Status:** Complete
 - **Objective:** Complete recruitment and HR document workflows.
 - **Scope:** Candidate pipeline, private CVs, hiring budgets, approval/audit history, letter templates, placeholders, numbering, issuance and PDFs.
 - **Dependencies:** Phases 2-3 for identity/organization; owner-confirmed recruitment and letter rules.
-- **Tasks:** Implement candidate lifecycle and employee conversion; private recruitment files; budgets and utilization; letter versioning and issuance.
-- **Expected deliverables:** Permission-controlled recruitment, budget and letter modules.
+- **Tasks:** Implemented candidate lifecycle/conversion, private recruitment files, hiring budget and expense approval history, versioned letters and direct PDF downloads.
+- **Expected deliverables:** Permission-controlled recruitment, budget and letter modules with private PDFs.
 - **Test strategy:** Candidate conversion, CV authorization, budget variance/permissions, template placeholders and PDF/print tests.
-- **Definition of done:** Hiring and official document workflows retain history and pass permission/version tests.
+- **Definition of done:** Hiring and official document workflows retain history and pass permission/version tests. Full automated suite and PDF rendering/permission tests pass.
 
 ## Phase 9 — Analytics, Hardening and Performance
 
-- **Status:** Not started
+- **Status:** In progress
 - **Objective:** Deliver role-aware reporting and release-grade reliability.
 - **Scope:** Dashboard, operational analytics, query optimization, pagination, queues, security review, accessibility, backups and performance.
 - **Dependencies:** Phases 2-8 for real data surfaces.
-- **Tasks:** Build database-driven dashboard; inspect indexes/query plans/N+1 behavior; conduct dependency, security and responsive reviews; restore-test backups.
-- **Expected deliverables:** Measured performance, security findings disposition and restored-backup evidence.
+- **Tasks:** Added permission/branch-scoped database dashboard summaries for employees, manually recorded attendance, leave/advance workflows, hiring and payroll statuses. Qualified the shared employee branch scope for joined queries and use it in the dashboard distribution. A synthetic 10,000-employee SQLite query-plan test confirms the branch/status/archive composite index is selected. Continue production-scale query checks; backup restore, full performance benchmarking and formal accessibility/security reviews are not yet verified.
+- **Expected deliverables:** Dashboard summaries plus measured performance, security findings disposition and restored-backup evidence.
 - **Test strategy:** Realistic dataset, authorization, exports, large pagination, backup restore, dependency audit and accessibility checks.
-- **Definition of done:** Critical/high findings are resolved or explicitly risk-accepted, and operational acceptance tests pass.
+- **Definition of done:** Critical/high findings are resolved or explicitly risk-accepted, and operational acceptance tests pass. Do not claim completion based only on local feature tests.
 
 ## Phase 10 — Production Deployment and Handover
 

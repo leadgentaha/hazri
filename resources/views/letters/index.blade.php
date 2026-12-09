@@ -6,7 +6,7 @@
 @section('content')
     <div class="space-y-8">
         <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            Issued letters keep an encrypted snapshot and template version. Print view is browser-printable; use your browser’s “Save as PDF” option.
+            Issued letters keep an encrypted snapshot and template version. Salary letters require salary view and print permissions.
         </p>
 
         @can('letters.create')
@@ -52,7 +52,10 @@
                                 <td class="py-3 pr-3">{{ ucfirst($letter->status) }}</td>
                                 <td class="py-3">
                                     @if ($letter->status === 'issued')
-                                        @can('letters.download')<a class="text-teal-800 underline" href="{{ route('letters.print', $letter) }}">Print</a>@endcan
+                                        @can('letters.download')
+                                            <a class="text-teal-800 underline" href="{{ route('letters.print', $letter) }}">Print view</a>
+                                            <a class="ml-2 text-teal-800 underline" href="{{ route('letters.pdf', $letter) }}">Download PDF</a>
+                                        @endcan
                                         @can('letters.revoke')
                                             <form method="POST" action="{{ route('letters.revoke', $letter) }}" class="mt-1 flex gap-1">@csrf<input name="reason" maxlength="2000" required placeholder="Revocation reason" class="w-40 rounded border-slate-300 text-xs"><button class="text-xs text-rose-800 underline">Revoke</button></form>
                                         @endcan

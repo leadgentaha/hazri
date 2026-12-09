@@ -8,6 +8,9 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-teal-900 focus:shadow-lg">
+        Skip to main content
+    </a>
     <div class="min-h-screen md:flex">
         <aside class="flex w-full flex-col border-b border-slate-200 bg-white md:min-h-screen md:w-64 md:border-b-0 md:border-r">
             <a href="{{ route('dashboard') }}" class="flex h-16 items-center gap-3 border-b border-slate-100 px-6">
@@ -70,6 +73,12 @@
                         HR letters
                     </a>
                 @endcan
+                @can('payroll.view')
+                    <a href="{{ route('payroll.index') }}" @if (request()->routeIs('payroll.*')) aria-current="page" @endif
+                        class="mt-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition {{ request()->routeIs('payroll.*') ? 'bg-teal-50 text-teal-800' : 'text-slate-700 hover:bg-slate-50 hover:text-slate-950' }}">
+                        Payroll
+                    </a>
+                @endcan
                 @can('organization.manage')
                     <a href="{{ route('organization.index') }}" @if (request()->routeIs('organization.*')) aria-current="page" @endif
                         class="mt-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition {{ request()->routeIs('organization.*') ? 'bg-teal-50 text-teal-800' : 'text-slate-700 hover:bg-slate-50 hover:text-slate-950' }}">
@@ -105,7 +114,7 @@
                 </div>
             </header>
 
-            <main class="mx-auto w-full max-w-7xl p-5 sm:p-8">
+            <main id="main-content" tabindex="-1" class="mx-auto w-full max-w-7xl p-5 sm:p-8">
                 @yield('content')
             </main>
         </div>

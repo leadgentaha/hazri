@@ -21,6 +21,7 @@ class HiringBudget extends Model
             'period_ends_on' => 'date',
             'requested_amount' => 'decimal:2',
             'approved_amount' => 'decimal:2',
+            'notes' => 'encrypted',
             'decided_at' => 'datetime',
         ];
     }

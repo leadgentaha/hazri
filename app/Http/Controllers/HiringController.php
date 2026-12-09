@@ -6,7 +6,6 @@ use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Candidate;
 use App\Models\CandidateDocument;
-use App\Models\CandidateInterview;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Employee;
@@ -276,7 +275,7 @@ class HiringController extends Controller
         if ($data['department_id'] && Department::query()->whereKey($data['department_id'])->value('branch_id') !== (int) $data['branch_id']) {
             throw ValidationException::withMessages(['department_id' => 'The department must belong to the selected branch.']);
         }
-        if ($data['designation_id'] && ! Designation::query()->whereKey($data['designation_id'])->where('is_active', true)->exists()) {
+        if (($data['designation_id'] ?? null) && ! Designation::query()->whereKey($data['designation_id'])->where('is_active', true)->exists()) {
             throw ValidationException::withMessages(['designation_id' => 'Select an active designation.']);
         }
 

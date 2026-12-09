@@ -21,7 +21,7 @@ class Candidate extends Model
             'phone' => 'encrypted',
             'applied_on' => 'date',
             'experience_years' => 'decimal:2',
-            'expected_salary' => 'decimal:2',
+            'expected_salary' => 'encrypted',
             'notes' => 'encrypted',
         ];
     }

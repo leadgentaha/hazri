@@ -8,6 +8,10 @@ Hazri is a Laravel-based HRMS. Read [`implement.md`](implement.md), [`plan.md`](
 - Organization setup and employee lifecycle workflows, including encrypted contact fields, private documents/photos, offboarding history and branch-scoped access.
 - Employee CSV import/export includes preview, row validation, duplicate detection, sensitive-field permissions and audit events. Salary and bank history use separate permissions, effective dates, encrypted allowances/bank fields and audit logs. Profile print views exclude personal and financial details unless separately authorized.
 - Manual attendance supports configured shifts/status categories, dated assignments, staff entry, supervisor review/reopen, retained corrections and monthly reports. Policy values must be configured rather than inferred.
+- Leave requests, holiday calendars and advance repayments use branch-scoped approval/event histories. Leave balances, accruals, payroll deductions and advance eligibility are not calculated without owner-confirmed policies.
+- Recruitment includes a candidate pipeline, private CVs, employee conversion history, hiring-budget/expense approvals and versioned HR letters with permission-checked PDF downloads.
+- Payroll is currently a manual, auditable component ledger: staff enter earning and deduction amounts; the app only totals those explicit entries. The owner approved finalizing manually entered amounts without an explicit policy record. Salary-frequency, attendance, leave, advance, tax, statutory and overtime calculations remain disabled until the organization confirms the rules. Finalized runs are locked; corrections are stored separately.
+- Dashboard counts are role- and branch-scoped. Today's attendance summarizes entered records only and does not infer absence from an unmarked employee.
 - ZKTeco K50 and all other biometric device integrations are deferred.
 - StackCP by Shadow Hoster is the reported deployment target, but the account's PHP, database and deployment capabilities are not yet verified.
 
@@ -56,4 +60,4 @@ npm run build
 
 Automated tests are pinned to in-memory SQLite so they cannot reset the local or production MySQL database.
 
-Production deployment must wait until the StackCP PHP/database versions, SSH/Composer, cron and document-root capabilities are confirmed. Keep the Laravel application, `.env`, storage and private uploads outside the public web root where the hosting layout allows; serve only Laravel's `public` directory. Payroll processing, leaves, advances, hiring and ZKTeco/device integration remain out of the implemented scope; device integration is explicitly deferred.
+Production deployment must wait until the StackCP PHP/database versions, SSH/Composer, cron and document-root capabilities are confirmed. Keep the Laravel application, `.env`, storage and private uploads outside the public web root where the hosting layout allows; serve only Laravel's `public` directory. Automated payroll rules and ZKTeco/device integration remain deferred; device integration is explicitly out of current scope.

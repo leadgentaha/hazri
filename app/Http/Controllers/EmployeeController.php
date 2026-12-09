@@ -63,6 +63,7 @@ class EmployeeController extends Controller
             'departments' => Department::query()
                 ->whereIn('branch_id', $this->visibleBranchIds($request->user()))
                 ->where('is_active', true)
+                ->with('branch:id,name')
                 ->orderBy('name')
                 ->get(),
         ]);

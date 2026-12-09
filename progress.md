@@ -3,9 +3,9 @@
 ## Current overall status
 
 - **Status:** In progress
-- **Current phase:** Phase 5 — ZKTeco K50 Integration (deferred by owner)
-- **Project state:** Phases 1–4 are complete. Phase 5 remains explicitly deferred; StackCP compatibility is not verified, and later roadmap phases have not started.
-- **Sequence date:** 2026-12-08
+- **Current phase:** Phases 6–9 — feature completion and hardening (Phase 5 remains deferred)
+- **Project state:** Phases 1–4 and 8 are complete. Phase 6 leave-balance policy and Phase 7 automated payroll rules remain pending owner confirmation. Phase 9 has database-backed dashboards and local checks; performance-scale, accessibility, backup-restore and formal security reviews are still outstanding. Deployment is not being performed.
+- **Sequence date:** 2026-12-09
 
 ## Completed work
 
@@ -23,6 +23,15 @@
 - 2026-12-08: Updated `implement.md` and `plan.md` for manual attendance checking and deferred all ZKTeco/device work; documented StackCP as reported but not yet verified.
 - 2026-12-08: Downloaded the official Homebrew Apple Silicon installer package; Apple signature and notarization checks passed.
 - 2026-12-08: Homebrew installation was attempted using the secure admin prompt but the prompt was cancelled; the package was not installed. Owner chose to install Homebrew themselves.
+- 2026-12-09: Implemented Phase 6 branch-scoped leave requests/types, holiday records, advance approvals/disbursement and explicit repayments with retained events. No leave balances, accruals, advance caps or inferred payroll deductions are calculated.
+- 2026-12-09: Implemented Phase 8 recruitment pipeline, private CV storage, interview history, employee conversion, budget/expense approvals and versioned letters. Added server-generated PDF letter downloads with salary-view/print permission checks.
+- 2026-12-09: Added Phase 7 manual payroll ledger with encrypted salary/reviewed-attendance snapshots, manually entered earning/deduction components, separate review/approval/finalization, payment recording, immutable finalized totals, separate adjustments and salary-slip PDFs. No unconfirmed payroll formula is enabled.
+- 2026-12-09: Added role/branch-scoped database dashboard summaries for employee distribution, entered attendance, leave/advance queues, candidate pipeline, hiring budgets and payroll statuses. Unmarked attendance is not inferred as absence.
+- 2026-12-09: Added pagination for payroll periods and payroll items; employee lookup uses branch-scoped employee code rather than loading the full employee directory into the payroll page.
+- 2026-12-09: Qualified `Employee::visibleTo()` branch filters so joins cannot make `branch_id` ambiguous; dashboard department aggregates now reuse the shared scope.
+- 2026-12-09: Removed an employee-directory N+1 by eager-loading each visible department's branch label.
+- 2026-12-09: Added a synthetic 10,000-employee query-plan test; SQLite selects the existing branch/status/archive composite index for a branch-scoped active-employee count.
+- 2026-12-09: Owner confirmed that manually entered payroll component amounts may be finalized without an explicit policy record. Automated payroll calculations remain disabled until policy rules are supplied.
 - 2026-12-08: Owner installed Homebrew 7.0.20 at `/opt/homebrew/bin/brew`.
 - 2026-12-08: Installed PHP 8.6.0, Composer 2.11.3, Node.js 26.14.0 and npm 11.21.3 with Homebrew.
 - 2026-12-08: Verified the toolchain after loading `brew shellenv`; PHP reports `pdo_mysql`.
@@ -92,6 +101,12 @@
 - User administration: permission-gated list/search, invitations, role assignment, activation/deactivation and database audit records.
 - Organization setup: branch, department and designation creation with audit events.
 - Employee foundation: branch-scoped directory, searchable/filterable paginated profiles, create/update/archive, reporting manager references, encrypted contact fields, private photos/documents, employment history, audited offboarding/rehire, import/export and print workflows.
+- Employee query hardening: qualified `Employee::visibleTo()` branch scope, eager-loaded department branch labels and `EmployeeQueryPlanTest` covering 10,000 synthetic rows.
+- Leave/holiday/advance workflows: `PeopleOperationsController`, `LeaveAdvanceWorkflowTest`, leave/advance models and `2026_12_08_110000_create_leave_holiday_advance_tables.php`.
+- Hiring/letters: `HiringController`, `HrLetterController`, candidate/budget/letter models, private recruitment-document handling, `HiringAndLettersWorkflowTest` and `2026_12_08_120000_create_hiring_budget_letter_tables.php`.
+- PDF output: `barryvdh/laravel-dompdf` pinned through Composer manifest/lock; letter and payslip generation explicitly disable remote resources, embedded PHP and JavaScript.
+- Payroll: `PayrollController`, payroll models and `2026_12_08_130000_create_payroll_ledger_tables.php`; manual components only, encrypted snapshots and audited workflow state.
+- Analytics: `DashboardController`, role-aware dashboard view and `DashboardAnalyticsTest`; dashboard counts are constrained to the user's assigned branches and permissions.
 
 ## Environment and architecture findings
 
@@ -122,11 +137,17 @@
 - Local SQLite migrations and role seed: passed after permission-cache fix; local seed contains roles/permissions only, no demo employee/user data.
 - Local MySQL 8.4 migrations and role seed: passed with a dedicated database-scoped application account.
 - Laravel baseline automated tests: passed, 2 tests / 2 assertions.
-- Current feature tests: full suite passes on isolated in-memory SQLite, 57 tests / 446 assertions.
+- Current feature tests: full suite passes on isolated in-memory SQLite, 69 tests / 580 assertions.
 - Pint: passed on application, database, route and test PHP files.
 - Latest Pint check: passed for the modified PHP files.
 - Composer validation: passed; Composer audit found no known dependency advisories.
 - Vite production build: passed. Vite emitted a non-fatal notice that optional `fontaine` is absent.
+- Latest Vite production build: passed; the same optional `fontaine` optimization notice remains.
+- Composer audit: no known dependency advisories.
+- npm audit: 0 vulnerabilities.
+- Latest Laravel route registration: passed; 103 application routes listed.
+- Latest full verification after the employee query-plan test: 69 tests / 580 assertions; Pint passed.
+- After the shared employee-scope hardening and employee-directory eager-loading change, all 68 tests / 578 assertions passed. The focused employee-management suite also passed 18 tests / 131 assertions; Pint passed for the touched PHP files.
 - Laravel skeleton bootstrap checks: passed in staging (Composer install, key generation, default SQLite migrations; Composer reported no security advisories).
 
 ## Known issues, risks and decisions
@@ -138,6 +159,10 @@
 - **Deferred:** ZKTeco K50 model, firmware and network mode are not needed unless the owner reactivates integration.
 - Official Homebrew `.pkg` signature/notarization passed. Owner installed Homebrew manually; installer downloads were cleaned up.
 - **Unconfirmed:** payroll period, rounding, statutory/tax assumptions, leave, advance, overtime and approval rules.
+- Payroll is a manual ledger: earnings and deductions are user-entered; the app only sums them and prevents deductions from exceeding entered earnings. The owner approved finalizing these manually entered totals. No pay frequency, absence, leave, advances, overtime, tax or statutory deduction formula is inferred.
+- Phase 6 leave balance/accrual computation and advance eligibility limits remain unimplemented pending policy.
+- Phase 9 now has a synthetic 10,000-row SQLite query-plan check but does not yet have production-scale performance measurements, a backup-restore test, or a formal accessibility/security review. Local dependency audits and automated feature tests are not substitutes for those operational checks.
+- Shadow Hoster public marketing pages describe cPanel hosting, conflicting with the user's report of StackCP. The exact product/plan and account features remain unverified; no deployment was attempted.
 - **Unconfirmed:** production branch list, devices, employee volumes and future attendance policy. Current branch-scoped users are assigned one or more branches in User management; HR Admin and Super Admin have organization-wide access.
 - Local application database currently has 7 seeded web roles and no user records after the MySQL-backed test reset. Restore the first Super Admin with the documented secure CLI command before signing in. The test bootstrap now forces PHPUnit to SQLite.
 - No assumptions have been made for payroll or attendance rules.
@@ -148,6 +173,10 @@
 - Phase 3 organization and employee workflows are complete, including effective-dated salary/bank history, private photos/documents, employment/offboarding history, branch-scoped CSV import/export and permission-aware print views.
 - Phase 4 manual attendance workflow is implemented. Branch status categories and shift workdays are explicit administrator configuration; grace/break values are stored but not used to derive attendance. Holidays, late/early thresholds, overtime and missing-attendance treatment remain owner-confirmation items; no such outcomes are inferred.
 - Phase 5 biometric device integration remains deferred and must not be implemented without explicit owner reactivation and exact device/network/hosting details.
+- Phase 6 request and ledger workflows are implemented, but calculated leave balances/accruals and policy-based advance eligibility are blocked on owner-confirmed rules.
+- Phase 7 manual payroll lifecycle and PDFs are implemented. Automated salary/attendance/leave/advance/tax/overtime calculations remain disabled until policy is provided.
+- Phase 8 hiring, budgets and letters are complete; the full test suite verifies letter PDF generation and salary-letter authorization.
+- Phase 9 role-aware dashboard is implemented and scoped; realistic data/performance, accessibility, backup restoration and formal security-review evidence remain outstanding.
 - Local environment provisioning: PHP/Composer/Node and MySQL 8.4 are installed. Host-specific PHP/database support still must be confirmed before deployment.
 - StackCP remains the target but its capability baseline must be verified before fixing Laravel/runtime deployment requirements.
 
@@ -167,7 +196,7 @@ The commands work in interactive zsh after adding Homebrew's shell environment. 
 
 ## Next precise action
 
-1. Keep ZKTeco/device integration deferred unless the owner explicitly reactivates Phase 5 and supplies device/network/hosting details.
-2. Verify remaining attendance policy decisions with the owner before enabling any derived lateness, absence, holiday or overtime reporting.
-3. Keep StackCP compatibility unclaimed until PHP/database versions, SSH/Composer, cron and document-root capabilities are verified.
-4. Continue to Phase 6 only when requested; leave, holiday and advance rules require owner confirmation.
+1. Obtain owner-approved payroll, leave-balance/accrual, advance eligibility, overtime, tax/statutory and attendance policy before implementing any corresponding calculations.
+2. Complete Phase 9 with realistic-scale query/performance checks, accessibility review and an actual backup restore test; do not claim those checks without evidence.
+3. Keep ZKTeco/device integration deferred unless the owner reactivates Phase 5 with device/network details.
+4. Do not deploy until the account's exact StackCP/cPanel product and PHP/database/Composer/cron/document-root capabilities are verified.

@@ -5,16 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Employee;
-use App\Models\EmployeeCompensationRecord;
 use App\Models\EmployeeLetter;
 use App\Models\HrLetterTemplate;
 use App\Models\User;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\Response;
 
 class HrLetterController extends Controller
 {
@@ -96,7 +97,7 @@ class HrLetterController extends Controller
         $data = $request->validate([
             'employee_id' => ['required', 'integer', 'exists:employees,id'],
             'template_id' => ['required', 'integer', 'exists:hr_letter_templates,id'],
-            'document_number' => ['required', 'string', 'max:100', 'unique:employee_letters,document_number'],
+            'document_number' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9._-]+$/', 'unique:employee_letters,document_number'],
             'issued_on' => ['required', 'date_format:Y-m-d'],
         ]);
         $employee = Employee::query()->visibleTo($request->user())
@@ -188,6 +189,29 @@ class HrLetterController extends Controller
         $this->audit($request, 'letter.downloaded', $letter, ['employee_id' => $letter->employee_id]);
 
         return view('letters.print', ['letter' => $letter]);
+    }
+
+    public function downloadPdf(Request $request, EmployeeLetter $letter): Response
+    {
+        abort_unless($request->user()->can('letters.download'), 403);
+        $letter = EmployeeLetter::query()
+            ->whereKey($letter->id)
+            ->whereHas('employee', fn ($query) => $query->visibleTo($request->user()))
+            ->with(['employee.branch', 'employee.department', 'employee.designation'])
+            ->firstOrFail();
+        abort_if($letter->status !== 'issued', 404);
+        if ($letter->contains_salary) {
+            abort_unless(
+                $request->user()->can('employees.salary.view') && $request->user()->can('employees.salary.print'),
+                403
+            );
+        }
+        $this->audit($request, 'letter.pdf_downloaded', $letter, ['employee_id' => $letter->employee_id]);
+
+        return Pdf::loadView('letters.print', ['letter' => $letter])
+            ->setPaper('a4')
+            ->setOptions(['isRemoteEnabled' => false, 'isPhpEnabled' => false, 'isJavascriptEnabled' => false])
+            ->download($letter->document_number.'.pdf');
     }
 
     public function revoke(Request $request, EmployeeLetter $letter): RedirectResponse
