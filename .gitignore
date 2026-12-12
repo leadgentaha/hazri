@@ -30,3 +30,4 @@ Thumbs.db
 # Downloaded third-party Claude skills (large; reinstall from their GitHub repos)
 /.claude/skills/
 /.claude/skill-library/
+/Claude outputs/
