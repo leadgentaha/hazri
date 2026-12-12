@@ -8,7 +8,7 @@
     @php($selectedBranchIds = collect(old('branch_ids', []))->map(fn ($id) => (int) $id)->all())
 
     <div class="mb-6">
-        <a href="{{ route('admin.users.index') }}" class="text-sm font-medium text-teal-800 hover:text-teal-900">← Back to users</a>
+        <a href="{{ route('admin.users.index') }}" class="text-sm font-medium text-hazri-800 hover:text-hazri-800">← Back to users</a>
     </div>
 
     <section class="max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
@@ -31,14 +31,14 @@
             <div>
                 <label for="name" class="mb-1.5 block text-sm font-medium text-slate-700">Full name</label>
                 <input id="name" name="name" type="text" value="{{ old('name') }}" required maxlength="255" autocomplete="name"
-                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                 @error('name') <p class="mt-1 text-sm text-red-700">{{ $message }}</p> @enderror
             </div>
 
             <div>
                 <label for="email" class="mb-1.5 block text-sm font-medium text-slate-700">Email address</label>
                 <input id="email" name="email" type="email" value="{{ old('email') }}" required maxlength="255" autocomplete="email"
-                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                 @error('email') <p class="mt-1 text-sm text-red-700">{{ $message }}</p> @enderror
             </div>
 
@@ -49,7 +49,7 @@
                         <label class="flex items-start gap-3 rounded-lg border border-slate-200 p-3">
                             <input type="checkbox" name="role_ids[]" value="{{ $role->id }}"
                                 @checked(in_array($role->id, $selectedRoleIds, true))
-                                class="mt-0.5 size-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600">
+                                class="mt-0.5 size-4 rounded border-slate-300 text-hazri-700 focus:ring-hazri-600">
                             <span>
                                 <span class="block text-sm font-medium text-slate-800">{{ str($role->name)->replace('-', ' ')->title() }}</span>
                                 <span class="mt-0.5 block text-xs text-slate-500">{{ $role->name }}</span>
@@ -72,7 +72,7 @@
                             <label class="inline-flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
                                 <input type="checkbox" name="branch_ids[]" value="{{ $branch->id }}"
                                     @checked(in_array($branch->id, $selectedBranchIds, true))
-                                    class="size-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600">
+                                    class="size-4 rounded border-slate-300 text-hazri-700 focus:ring-hazri-600">
                                 <span>{{ $branch->name }} <span class="text-xs text-slate-500">({{ $branch->code }})</span></span>
                             </label>
                         @endforeach
@@ -83,7 +83,7 @@
             </fieldset>
 
             <div class="flex flex-wrap gap-3 border-t border-slate-100 pt-5">
-                <button type="submit" class="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:ring-offset-2">
+                <button type="submit" class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-hazri-800 focus:outline-none focus:ring-2 focus:ring-hazri-600 focus:ring-offset-2">
                     Create user and send setup link
                 </button>
                 <a href="{{ route('admin.users.index') }}" class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</a>

@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\Branch;
+use App\Models\BranchPayrollPolicy;
+use App\Models\EmployeeAdvance;
+use App\Models\EmployeeAdvanceRepayment;
 use App\Models\Employee;
 use App\Models\EmployeeCompensationRecord;
 use App\Models\PayrollAdjustment;
@@ -11,6 +14,7 @@ use App\Models\PayrollComponent;
 use App\Models\PayrollEvent;
 use App\Models\PayrollItem;
 use App\Models\PayrollRun;
+use App\Services\Payroll\AttendancePayrollCalculator;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,8 +31,13 @@ class PayrollController extends Controller
         abort_unless($request->user()->can('payroll.view'), 403);
         $branchIds = $this->visibleBranchIds($request->user());
 
+        $branches = Branch::query()->whereIn('id', $branchIds)->orderBy('name')->get();
+
         return view('payroll.index', [
-            'branches' => Branch::query()->whereIn('id', $branchIds)->orderBy('name')->get(),
+            'branches' => $branches,
+            'policies' => $branches->mapWithKeys(fn (Branch $branch) => [
+                $branch->id => BranchPayrollPolicy::forBranch($branch->id),
+            ]),
             'runs' => PayrollRun::query()->whereIn('branch_id', $branchIds)
                 ->with('branch:id,name')
                 ->withCount('items')->orderByDesc('period_starts_on')->paginate(15),
@@ -40,13 +49,31 @@ class PayrollController extends Controller
         abort_unless($request->user()->can('payroll.view') && $request->user()->can('employees.salary.view'), 403);
         $run = $this->visibleRun($request, $run)->load('branch:id,name')->loadCount('items');
 
+        $items = $run->items()->with([
+            'employee:id,employee_code,full_name',
+            'components',
+            'adjustments',
+        ])->orderBy('id')->paginate(25);
+        $openAdvances = $run->status === 'draft'
+            ? EmployeeAdvance::query()
+                ->whereIn('employee_id', $items->getCollection()->pluck('employee_id'))
+                ->where('status', 'disbursed')
+                ->with('repayments:id,advance_id,amount')
+                ->orderBy('disbursed_on')
+                ->get()
+                ->map(function (EmployeeAdvance $advance) {
+                    $advance->setAttribute('outstanding_minor', $this->advanceOutstanding($advance));
+
+                    return $advance;
+                })
+                ->filter(fn (EmployeeAdvance $advance) => $advance->outstanding_minor > 0)
+                ->groupBy('employee_id')
+            : collect();
+
         return view('payroll.show', [
             'run' => $run,
-            'items' => $run->items()->with([
-                'employee:id,employee_code,full_name',
-                'components',
-                'adjustments',
-            ])->orderBy('id')->paginate(25),
+            'items' => $items,
+            'openAdvances' => $openAdvances,
         ]);
     }
 
@@ -75,7 +102,7 @@ class PayrollController extends Controller
             $this->recordEvent($request, $run, 'created');
         });
 
-        return back()->with('status', 'Draft payroll run created. No salary, attendance, leave, advance, tax, or overtime rules are calculated automatically.');
+        return back()->with('status', 'Draft payroll run created. Add employees, then use Calculate to apply the branch attendance rules or enter lines manually.');
     }
 
     public function storeItem(Request $request, PayrollRun $run): RedirectResponse
@@ -109,8 +136,9 @@ class PayrollController extends Controller
                 ]);
             }
             $attendance = $employee->attendanceRecords()
-                ->with('statusOption:id,code,name')
-                ->whereBetween('work_date', [$run->period_starts_on, $run->period_ends_on])
+                ->with('statusOption:id,code,label')
+                ->whereDate('work_date', '>=', $run->period_starts_on->toDateString())
+                ->whereDate('work_date', '<=', $run->period_ends_on->toDateString())
                 ->where('workflow_state', 'reviewed')
                 ->orderBy('work_date')->get()
                 ->map(fn ($record) => [
@@ -183,6 +211,180 @@ class PayrollController extends Controller
         return back()->with('status', 'Manual payroll component saved. Totals only sum explicitly entered components.');
     }
 
+    public function calculateItem(Request $request, PayrollRun $run, PayrollItem $item, AttendancePayrollCalculator $calculator): RedirectResponse
+    {
+        $this->authorizePayrollManagement($request);
+        $run = $this->visibleRun($request, $run);
+        abort_unless($run->status === 'draft' && (int) $item->payroll_run_id === (int) $run->id, 404);
+
+        DB::transaction(function () use ($calculator, $item, $request, $run): void {
+            $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
+            abort_unless($run->status === 'draft', 409);
+            $item = PayrollItem::query()->lockForUpdate()->findOrFail($item->id);
+            $result = $calculator->calculate(
+                $item->employee()->firstOrFail(),
+                $run->period_starts_on,
+                $run->period_ends_on,
+                BranchPayrollPolicy::forBranch((int) $run->branch_id),
+            );
+            if ($result['summary']['currency_code'] !== $item->currency_code) {
+                throw ValidationException::withMessages([
+                    'calculation' => 'The payroll item currency must match the employee salary record currency.',
+                ]);
+            }
+
+            // Recalculating replaces only earlier calculated lines; manual lines stay.
+            $item->components()->where('source', 'calculated')->delete();
+            foreach (['earning' => $result['earnings'], 'deduction' => $result['deductions']] as $type => $lines) {
+                foreach ($lines as $line) {
+                    if ($line['amount'] <= 0) {
+                        continue;
+                    }
+                    PayrollComponent::query()->create([
+                        'payroll_item_id' => $item->id,
+                        'component_type' => $type,
+                        'source' => 'calculated',
+                        'name' => $line['name'],
+                        'amount' => $this->formatMinorUnits($line['amount']),
+                        'notes' => $line['notes'],
+                        'created_by' => $request->user()->id,
+                    ]);
+                }
+            }
+            [$earnings, $deductions] = $this->componentTotals($item);
+            if ($deductions > $earnings) {
+                throw ValidationException::withMessages([
+                    'calculation' => 'Deductions exceed earnings. Check the attendance entries, leave records and manual lines for this employee.',
+                ]);
+            }
+            $item->update([
+                'earnings_total' => $this->formatMinorUnits($earnings),
+                'deductions_total' => $this->formatMinorUnits($deductions),
+                'net_total' => $this->formatMinorUnits($earnings - $deductions),
+                'calculation_snapshot' => $result['summary'],
+            ]);
+            $this->recordEvent($request, $run, 'calculated', 'payroll_item_id='.$item->id);
+        });
+
+        return back()->with('status', 'Salary, off-day and late lines calculated from attendance. Manual adjustments were kept.');
+    }
+
+    public function calculateRun(Request $request, PayrollRun $run, AttendancePayrollCalculator $calculator): RedirectResponse
+    {
+        $this->authorizePayrollManagement($request);
+        $run = $this->visibleRun($request, $run);
+        abort_unless($run->status === 'draft', 409);
+        $failed = [];
+        foreach ($run->items()->with('employee:id,employee_code')->get() as $item) {
+            try {
+                $this->calculateItem($request, $run, $item, $calculator);
+            } catch (ValidationException $exception) {
+                $failed[] = ($item->employee?->employee_code ?? '#'.$item->id).': '.collect($exception->errors())->flatten()->first();
+            }
+        }
+        if ($failed !== []) {
+            return back()->withErrors(['calculation' => $failed])
+                ->with('status', 'Calculated the other employees. Fix the listed employees and calculate again.');
+        }
+
+        return back()->with('status', 'All employees in this period were calculated from attendance. Manual lines were kept.');
+    }
+
+    /**
+     * Deduct part or all of a disbursed advance in a draft payroll. The
+     * repayment record is created when the payroll is finalized.
+     */
+    public function storeAdvanceDeduction(Request $request, PayrollRun $run, PayrollItem $item): RedirectResponse
+    {
+        $this->authorizePayrollManagement($request);
+        $run = $this->visibleRun($request, $run);
+        abort_unless($run->status === 'draft' && (int) $item->payroll_run_id === (int) $run->id, 404);
+        $data = $request->validate([
+            'advance_id' => ['required', 'integer'],
+            'amount' => ['required', 'numeric', 'gt:0', 'max:999999999999.99', 'decimal:0,2'],
+        ]);
+
+        DB::transaction(function () use ($data, $item, $request, $run): void {
+            $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
+            abort_unless($run->status === 'draft', 409);
+            $item = PayrollItem::query()->lockForUpdate()->findOrFail($item->id);
+            $advance = EmployeeAdvance::query()->lockForUpdate()
+                ->where('employee_id', $item->employee_id)
+                ->findOrFail($data['advance_id']);
+            if ($advance->status !== 'disbursed') {
+                throw ValidationException::withMessages(['advance_id' => 'Only a disbursed advance can be deducted.']);
+            }
+            if ($advance->currency_code !== $item->currency_code) {
+                throw ValidationException::withMessages(['advance_id' => 'The advance currency must match the payroll currency.']);
+            }
+            $source = 'advance:'.$advance->id;
+            $item->components()->where('source', $source)->delete();
+            $outstanding = $this->advanceOutstanding($advance);
+            if ($this->minorUnits($data['amount']) > $outstanding) {
+                throw ValidationException::withMessages([
+                    'amount' => 'The deduction is more than the '.$this->formatMinorUnits($outstanding).' still owed on this advance (other unfinalized payrolls included).',
+                ]);
+            }
+            PayrollComponent::query()->create([
+                'payroll_item_id' => $item->id,
+                'component_type' => 'deduction',
+                'source' => $source,
+                'name' => 'Advance repayment (advance #'.$advance->id.')',
+                'amount' => $this->formatMinorUnits($this->minorUnits($data['amount'])),
+                'notes' => 'Recorded as an advance repayment when this payroll is finalized.',
+                'created_by' => $request->user()->id,
+            ]);
+            [$earnings, $deductions] = $this->componentTotals($item);
+            if ($deductions > $earnings) {
+                throw ValidationException::withMessages(['amount' => 'Deductions would exceed earnings for this employee.']);
+            }
+            $item->update([
+                'earnings_total' => $this->formatMinorUnits($earnings),
+                'deductions_total' => $this->formatMinorUnits($deductions),
+                'net_total' => $this->formatMinorUnits($earnings - $deductions),
+            ]);
+            $this->recordEvent($request, $run, 'advance_deduction_added', 'payroll_item_id='.$item->id.';advance_id='.$advance->id);
+        });
+
+        return back()->with('status', 'Advance deduction added. The repayment is recorded when this payroll is finalized.');
+    }
+
+    public function updatePolicy(Request $request, Branch $branch): RedirectResponse
+    {
+        abort_unless($request->user()->can('payroll.policy.manage'), 403);
+        $this->authorizeBranch($request, (int) $branch->id);
+        $data = $request->validate([
+            'off_status_codes' => ['nullable', 'string', 'max:120', 'regex:/^\s*[A-Za-z0-9_-]+(\s*,\s*[A-Za-z0-9_-]+)*\s*$/'],
+            'lates_per_deducted_day' => ['required', 'integer', 'min:1', 'max:31'],
+            'allowed_off_days_per_month' => ['required', 'numeric', 'min:0', 'max:31', 'decimal:0,2'],
+            'daily_rate_divisor' => ['required', 'integer', 'min:1', 'max:31'],
+        ]);
+        $policy = BranchPayrollPolicy::forBranch((int) $branch->id);
+        $before = $policy->exists ? $policy->only(array_keys(BranchPayrollPolicy::DEFAULTS)) : null;
+        $policy->fill([
+            ...$data,
+            'off_status_codes' => preg_replace('/\s+/', '', strtolower((string) ($data['off_status_codes'] ?? ''))),
+            'auto_absent_enabled' => $request->boolean('auto_absent_enabled'),
+            'late_deduction_enabled' => $request->boolean('late_deduction_enabled'),
+            'updated_by' => $request->user()->id,
+        ])->save();
+        AuditLog::query()->create([
+            'actor_id' => $request->user()->id,
+            'event' => 'payroll.policy_updated',
+            'subject_type' => BranchPayrollPolicy::class,
+            'subject_id' => $policy->id,
+            'properties' => [
+                'branch_id' => $branch->id,
+                'before' => $before,
+                'after' => $policy->only(array_keys(BranchPayrollPolicy::DEFAULTS)),
+            ],
+            'ip_address' => $request->ip(),
+            'created_at' => now(),
+        ]);
+
+        return back()->with('status', "Payroll rules saved for {$branch->name}. They apply the next time a draft is calculated.");
+    }
+
     public function deleteComponent(Request $request, PayrollRun $run, PayrollItem $item, PayrollComponent $component): RedirectResponse
     {
         $this->authorizePayrollManagement($request);
@@ -238,6 +440,7 @@ class PayrollController extends Controller
                 $run->update(['status' => 'approved', 'approved_by' => $request->user()->id, 'approved_at' => now()]);
             } elseif ($action === 'finalize') {
                 abort_unless($run->status === 'approved' && (int) $run->approved_by !== (int) $request->user()->id, 409);
+                $this->recordAdvanceRepayments($request, $run);
                 $run->update(['status' => 'finalized', 'finalized_by' => $request->user()->id, 'finalized_at' => now()]);
             } else {
                 abort_unless($run->status === 'finalized', 409);
@@ -313,6 +516,61 @@ class PayrollController extends Controller
     private function authorizeBranch(Request $request, int $branchId): void
     {
         abort_unless(in_array($branchId, $this->visibleBranchIds($request->user()), true), 404);
+    }
+
+    /**
+     * Turn advance deductions in a payroll being finalized into repayment
+     * records, so the advance balance and payroll always agree.
+     */
+    private function recordAdvanceRepayments(Request $request, PayrollRun $run): void
+    {
+        $components = PayrollComponent::query()
+            ->whereIn('payroll_item_id', $run->items()->select('id'))
+            ->where('source', 'like', 'advance:%')
+            ->get();
+        foreach ($components as $component) {
+            $advance = EmployeeAdvance::query()->lockForUpdate()->find((int) substr($component->source, 8));
+            $amount = $this->minorUnits($component->amount);
+            if (! $advance || $advance->status !== 'disbursed' || $amount > $this->advanceOutstanding($advance, $run->id)) {
+                throw ValidationException::withMessages([
+                    'status' => 'An advance deduction in this payroll is more than the employee still owes (a repayment may have been recorded separately). Return the payroll to draft and correct it.',
+                ]);
+            }
+            $advance->repayments()->create([
+                'amount' => $this->formatMinorUnits($amount),
+                'repaid_on' => $run->period_ends_on->toDateString(),
+                'reference' => 'Payroll run #'.$run->id,
+                'note' => 'Deducted in payroll for '.$run->period_starts_on->format('M Y').'.',
+                'recorded_by' => $request->user()->id,
+            ]);
+            if ($this->advanceOutstanding($advance->refresh(), $run->id) === 0) {
+                $advance->update(['status' => 'repaid']);
+            }
+            $advance->events()->create([
+                'actor_id' => $request->user()->id,
+                'event' => 'repayment_recorded',
+                'note' => 'Payroll run #'.$run->id,
+                'created_at' => now(),
+            ]);
+        }
+    }
+
+    /**
+     * Amount still owed on an advance in minor units: approved amount minus
+     * recorded repayments and minus deductions waiting in unfinalized payrolls.
+     */
+    private function advanceOutstanding(EmployeeAdvance $advance, ?int $excludeRunId = null): int
+    {
+        $repaid = $advance->repayments()->get()
+            ->sum(fn (EmployeeAdvanceRepayment $repayment): int => $this->minorUnits($repayment->amount));
+        $pending = PayrollComponent::query()
+            ->where('source', 'advance:'.$advance->id)
+            ->whereHas('payrollItem.payrollRun', fn ($query) => $query->whereIn('status', ['draft', 'reviewed', 'approved'])
+                ->when($excludeRunId, fn ($q) => $q->whereKeyNot($excludeRunId)))
+            ->get()
+            ->sum(fn (PayrollComponent $component): int => $this->minorUnits($component->amount));
+
+        return max(0, $this->minorUnits($advance->approved_amount) - $repaid - $pending);
     }
 
     private function recordEvent(Request $request, PayrollRun $run, string $event, ?string $note = null): void

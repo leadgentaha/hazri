@@ -1,0 +1,104 @@
+@extends('layouts.app')
+
+@section('title', 'Manual attendance')
+@section('heading', 'Manual attendance')
+
+@section('content')
+    @if (session('status'))
+        <div role="status" class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('status') }}</div>
+    @endif
+    @if ($errors->any())
+        <div role="alert" class="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            <ul class="list-inside list-disc space-y-1">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+        </div>
+    @endif
+
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <p class="max-w-3xl text-sm text-slate-600">Only staff-entered records are treated as attendance. “No manual entry” means no record was saved; it is not an absence determination.</p>
+        <a href="{{ route('attendance.reports.monthly') }}" class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-white">Monthly report</a>
+    </div>
+
+    <form method="GET" action="{{ route('attendance.index') }}" class="mb-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-6">
+        <label class="text-sm font-medium text-slate-700">Work date<input type="date" name="date" value="{{ $date }}" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
+        <label class="text-sm font-medium text-slate-700">Branch<select name="branch_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All assigned branches</option>@foreach ($branches as $branch)<option value="{{ $branch->id }}" @selected(($filters['branch_id'] ?? '') == $branch->id)>{{ $branch->name }}</option>@endforeach</select></label>
+        <label class="text-sm font-medium text-slate-700">Department<select name="department_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All departments</option>@foreach ($departments as $department)<option value="{{ $department->id }}" @selected(($filters['department_id'] ?? '') == $department->id)>{{ $department->name }}</option>@endforeach</select></label>
+        <label class="text-sm font-medium text-slate-700">Shift<select name="shift_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All shifts</option>@foreach ($shifts as $shift)<option value="{{ $shift->id }}" @selected(($filters['shift_id'] ?? '') == $shift->id)>{{ $shift->code }} · {{ $shift->name }}</option>@endforeach</select></label>
+        <label class="text-sm font-medium text-slate-700">Employee record ID<input name="employee_id" type="number" min="1" value="{{ $filters['employee_id'] ?? '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
+        <div class="flex items-end"><button class="w-full rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Filter</button></div>
+    </form>
+
+    <section class="mb-7 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <h2 class="border-b border-slate-100 px-5 py-4 font-semibold">Attendance records · {{ \Illuminate\Support\Carbon::parse($date)->format('M j, Y') }}</h2>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th class="px-5 py-3">Employee</th><th class="px-5 py-3">Branch</th><th class="px-5 py-3">Shift</th><th class="px-5 py-3">Manual status</th><th class="px-5 py-3">Times</th><th class="px-5 py-3">Workflow</th><th class="px-5 py-3">Record</th></tr></thead>
+                <tbody class="divide-y divide-slate-100">
+                    @forelse ($records as $record)
+                        <tr>
+                            <td class="px-5 py-3"><span class="font-medium">{{ $record->employee->employee_code }}</span><br>{{ $record->employee->full_name }}</td>
+                            <td class="px-5 py-3">{{ $record->employee->branch->name }}</td>
+                            <td class="px-5 py-3">{{ $record->shift->name }}</td>
+                            <td class="px-5 py-3">{{ $record->statusOption->label }}</td>
+                            <td class="px-5 py-3">{{ $record->check_in ? substr($record->check_in, 0, 5) : '—' }} / {{ $record->check_out ? substr($record->check_out, 0, 5) : '—' }}</td>
+                            <td class="px-5 py-3">{{ ucfirst($record->workflow_state) }}</td>
+                            <td class="px-5 py-3"><a class="font-medium text-hazri-800 underline" href="{{ route('attendance.show', $record) }}">Open</a></td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="7" class="px-5 py-5 text-slate-600">No manual attendance records for these filters.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        <div class="px-5 py-4">{{ $records->links() }}</div>
+    </section>
+
+    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div class="border-b border-slate-100 px-5 py-4">
+            <h2 class="font-semibold">Scheduled assignments with no manual record</h2>
+            <p class="mt-1 text-sm text-slate-600">Only configured shift weekdays are listed. No record is created automatically, and missing entries are not classified as absences.</p>
+        </div>
+        <div class="divide-y divide-slate-100">
+            @forelse ($unmarkedAssignments as $assignment)
+                @php
+                    $existingRecord = $assignment->employee->attendanceRecords->first(fn ($item) => $item->shift_id == $assignment->shift_id);
+                    $branchStatuses = $statusOptions->where('branch_id', $assignment->employee->branch_id);
+                @endphp
+                <div class="p-5">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <p class="font-medium">{{ $assignment->employee->employee_code }} · {{ $assignment->employee->full_name }}</p>
+                            <p class="mt-1 text-sm text-slate-600">{{ $assignment->shift->code }} · {{ $assignment->shift->name }}</p>
+                        </div>
+                        @if ($existingRecord)
+                            <a href="{{ route('attendance.show', $existingRecord) }}" class="text-sm font-medium text-hazri-800 underline">Attendance already recorded</a>
+                        @else
+                            <span class="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">No manual entry</span>
+                        @endif
+                    </div>
+                    @if (! $existingRecord && $canCreate)
+                        @if ($branchStatuses->isNotEmpty())
+                            <form method="POST" action="{{ route('attendance.store') }}" class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                                @csrf
+                                <input type="hidden" name="employee_id" value="{{ $assignment->employee_id }}">
+                                <input type="hidden" name="shift_id" value="{{ $assignment->shift_id }}">
+                                <input type="hidden" name="work_date" value="{{ $date }}">
+                                <label class="text-sm font-medium text-slate-700">Attendance status
+                                    <select name="status_option_id" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">@foreach ($branchStatuses as $option)<option value="{{ $option->id }}">{{ $option->label }}</option>@endforeach</select>
+                                </label>
+                                <label class="text-sm font-medium text-slate-700">Check-in <span class="font-normal text-slate-500">(optional)</span><input name="check_in" type="time" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
+                                <label class="text-sm font-medium text-slate-700">Check-out <span class="font-normal text-slate-500">(optional)</span><input name="check_out" type="time" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
+                                <label class="text-sm font-medium text-slate-700">Note <span class="font-normal text-slate-500">(optional)</span><input name="note" maxlength="5000" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
+                                <div class="flex items-end"><button class="w-full rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Record attendance</button></div>
+                            </form>
+                        @else
+                            <p class="mt-3 text-sm text-amber-800">No attendance categories are configured for this branch. Ask an authorized administrator to configure them.</p>
+                        @endif
+                    @endif
+                </div>
+            @empty
+                <p class="px-5 py-5 text-sm text-slate-600">No scheduled shift assignments for this date. Unconfigured shift weekdays are not treated as workdays.</p>
+            @endforelse
+        </div>
+        <div class="px-5 py-4">{{ $unmarkedAssignments->links() }}</div>
+    </section>
+@endsection

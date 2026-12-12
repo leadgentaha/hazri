@@ -1,6 +1,7 @@
 # Hazri
 
 Hazri is a Laravel-based HRMS. Read [`implement.md`](implement.md), [`plan.md`](plan.md) and [`progress.md`](progress.md) before continuing development.
+For production prerequisites and the gated deployment procedure, see [`deployment.md`](deployment.md).
 
 ## Current scope
 
@@ -10,11 +11,11 @@ Hazri is a Laravel-based HRMS. Read [`implement.md`](implement.md), [`plan.md`](
 - Manual attendance supports configured shifts/status categories, dated assignments, staff entry, supervisor review/reopen, retained corrections and monthly reports. Policy values must be configured rather than inferred.
 - Leave requests, holiday calendars and advance repayments use branch-scoped approval/event histories. Leave balances, accruals, payroll deductions and advance eligibility are not calculated without owner-confirmed policies.
 - Recruitment includes a candidate pipeline, private CVs, employee conversion history, hiring-budget/expense approvals and versioned HR letters with permission-checked PDF downloads.
-- Payroll is currently a manual, auditable component ledger: staff enter earning and deduction amounts; the app only totals those explicit entries. The owner approved finalizing manually entered amounts without an explicit policy record. Salary-frequency, attendance, leave, advance, tax, statutory and overtime calculations remain disabled until the organization confirms the rules. Finalized runs are locked; corrections are stored separately.
+- Payroll supports manual lines and, for one-month draft periods, a Calculate action that adds basic salary, allowances and deductions for off days beyond the monthly allowance, days before joining and late arrivals. Rules are set per branch on the Payroll page (defaults confirmed by the owner on 2026-12-12: salary covers 30 days including 4 allowed off days per month; off days beyond that are deducted at basic ÷ 30; every 3 lates = 1 day with late deduction On/Off; manual adjustments are kept on recalculation). Advance, tax, statutory and overtime calculations remain disabled until the organization confirms the rules. Finalized runs are locked; corrections are stored separately.
 - Dashboard counts are role- and branch-scoped. Today's attendance summarizes entered records only and does not infer absence from an unmarked employee.
 - Web responses receive anti-framing/content-sniffing/referrer/privacy headers and private no-store caching. Session cookies default to Secure when `APP_ENV=production`; verify HTTPS and proxy configuration before deployment.
 - ZKTeco K50 and all other biometric device integrations are deferred.
-- StackCP by Shadow Hoster is the reported deployment target, but the account's PHP, database and deployment capabilities are not yet verified.
+- StackCP by Shadow Hoster was inspected on 2026-12-10. Web PHP 8.4 and owner-verified CLI PHP 8.3.37 with Composer 2.11.3 are available. The owner-authorized `hr.tahafaisal.me` subdomain, its empty `hazri/public` document root, and a separate empty Hazri database are provisioned; no application or employee data is uploaded. Database version, SMTP delivery, web-SAPI extension parity, and a tested off-account backup/restore remain unverified. The Web Hosting Basic package is a shared environment located in the UK; the owner chose this package, and data-residency requirements still need review. See [`deployment.md`](deployment.md).
 
 ## Local development
 
@@ -45,11 +46,11 @@ Employee personal and emergency contact fields are encrypted with Laravel's appl
 
 To enter employee records, first create a branch, department and designation under Organization. Organization managers can edit these settings and deactivate or reactivate them; deactivation retains employee references and history while preventing new employees from using inactive settings. Assign one or more branches to branch-scoped users in User management. HR Admin and Super Admin have organization-wide employee access; other employee readers see only assigned branches.
 
-Employee documents accept PDF/JPG/PNG uploads up to 10 MB and are stored on the private `employee_private` disk, outside the public storage link. Photos are also private. Document/photo viewing, uploading and archiving have separate permissions; reads and changes are audited. Include `storage/app/private/employee-documents` and `storage/app/private/employee-photos` in protected backups, and do not move either under the public web root.
+Employee documents accept PDF/JPG/PNG uploads up to 10 MB and are stored on the private `employee_private` disk, outside the public storage link. Photos are also private. Document/photo viewing, uploading and archiving have separate permissions; reads and changes are audited. Include `storage/app/private/employee-documents` in protected backups, and do not move it under the public web root.
 
 Employee CSV import is limited to 250 rows and 2 MiB per file. It validates a preview before any records are created; duplicate IDs and invalid/inaccessible organization references are reported by row. Only valid rows can be committed, and the error report does not include imported personal data. CSV exports follow the viewer's branch scope; personal contact fields require additional sensitive-view and sensitive-export permissions. Sensitive contact, salary and bank fields on printed profiles require separate print permissions. Offboarding records preserve history, close/cancel shift assignments and disable linked accounts; rehire reuses the employee identity.
 
-Attendance has no seeded status categories or workdays. An authorized administrator must configure each branch's shift schedule and attendance labels. The app does not infer lateness, absence, overtime, holidays or missing attendance; “no manual entry” is not an absence. Shift grace/break values are stored as configured data only and are not used to calculate results.
+Attendance has no seeded status categories or workdays. An authorized administrator must configure each branch's shift schedule and attendance labels. Attendance screens do not infer absence. Payroll calculation does: a day with no entry counts as an off day and a check-in after shift start plus grace minutes counts as late, following each branch's payroll rules. Overtime is not calculated.
 
 ## Checks
 

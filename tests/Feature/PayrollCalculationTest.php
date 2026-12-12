@@ -1,0 +1,387 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AttendanceRecord;
+use App\Models\AttendanceStatusOption;
+use App\Models\Branch;
+use App\Models\BranchHoliday;
+use App\Models\BranchPayrollPolicy;
+use App\Models\Department;
+use App\Models\Designation;
+use App\Models\Employee;
+use App\Models\EmployeeAdvance;
+use App\Models\EmployeeCompensationRecord;
+use App\Models\EmployeeLeaveRequest;
+use App\Models\EmployeeLeaveType;
+use App\Models\EmployeeShiftAssignment;
+use App\Models\PayrollItem;
+use App\Models\PayrollRun;
+use App\Models\Shift;
+use App\Models\User;
+use App\Services\Payroll\AttendancePayrollCalculator;
+use Carbon\CarbonImmutable;
+use Database\Seeders\RolePermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class PayrollCalculationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Branch $branch;
+
+    private Employee $employee;
+
+    private User $officer;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolePermissionSeeder::class);
+        $this->buildDecemberScenario();
+    }
+
+    public function test_salary_covers_30_days_with_4_allowed_off_days(): void
+    {
+        $run = $this->draftRunWithEmployee();
+        $item = PayrollItem::query()->firstOrFail();
+
+        $this->actingAs($this->officer)->post(route('payroll.items.calculate', [$run, $item]))
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $item->refresh();
+        $summary = $item->calculation_snapshot;
+        // December 2026: 31 days, 1 paid holiday, 4 Sundays with no entry, 3 Dec no entry,
+        // 4 Dec marked absent, 14-15 Dec approved leave = 8 off days, 22 worked.
+        $this->assertSame(31, $summary['days_in_period']);
+        $this->assertSame(22, $summary['worked_days']);
+        $this->assertSame(1, $summary['holiday_days']);
+        $this->assertSame(8, $summary['off_days']);
+        $this->assertSame(1, $summary['marked_off_days']);
+        $this->assertSame(2, $summary['leave_days']);
+        $this->assertSame(5, $summary['unmarked_off_days']);
+        $this->assertSame('4', $summary['allowed_off_days']);
+        $this->assertSame('4', $summary['extra_off_days']);
+        $this->assertSame(4, $summary['late_count']);
+        $this->assertSame(1, $summary['late_deducted_days']);
+
+        // Earnings 30,000 + 3,000. Day rate 30,000 / 30 = 1,000.
+        // 4 off days beyond the 4 allowed = 4,000; 4 lates = 1 day = 1,000.
+        $this->assertSame('33000.00', $item->earnings_total);
+        $this->assertSame('5000.00', $item->deductions_total);
+        $this->assertSame('28000.00', $item->net_total);
+        $this->assertSame(4, $item->components()->where('source', 'calculated')->count());
+        $this->assertDatabaseHas('audit_logs', ['event' => 'payroll.calculated', 'subject_id' => $run->id]);
+
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', $run))
+            ->assertOk()->assertSee('Recalculate')->assertSee('Off days beyond allowance (4 day(s))')
+            ->assertSee('Add manual adjustment');
+    }
+
+    public function test_full_month_with_only_the_allowed_sundays_off_has_no_deduction(): void
+    {
+        AttendanceRecord::query()->whereDate('work_date', '2026-12-04')->delete();
+        EmployeeLeaveRequest::query()->delete();
+        $status = AttendanceStatusOption::query()->where('code', 'present')->firstOrFail();
+        $shift = Shift::query()->firstOrFail();
+        foreach (['2026-12-03', '2026-12-04', '2026-12-14', '2026-12-15'] as $date) {
+            AttendanceRecord::query()->create([
+                'employee_id' => $this->employee->id, 'shift_id' => $shift->id, 'status_option_id' => $status->id,
+                'work_date' => $date, 'check_in' => '08:50:00', 'check_out' => '17:00:00', 'workflow_state' => 'reviewed',
+            ]);
+        }
+        $result = app(AttendancePayrollCalculator::class)->calculate(
+            $this->employee, CarbonImmutable::parse('2026-12-01'), CarbonImmutable::parse('2026-12-31'),
+            BranchPayrollPolicy::forBranch($this->branch->id),
+        );
+
+        $this->assertSame(4, $result['summary']['off_days']);
+        $this->assertSame([], array_values(array_filter(
+            $result['deductions'], fn ($line) => str_starts_with($line['name'], 'Off days')
+        )));
+    }
+
+    public function test_recalculation_keeps_manual_adjustments_and_respects_late_toggle(): void
+    {
+        $run = $this->draftRunWithEmployee();
+        $item = PayrollItem::query()->firstOrFail();
+        $this->actingAs($this->officer)->post(route('payroll.components.store', [$run, $item]), [
+            'component_type' => 'earning',
+            'name' => 'Eid bonus',
+            'amount' => '500',
+        ])->assertRedirect();
+
+        BranchPayrollPolicy::query()->create([
+            ...BranchPayrollPolicy::DEFAULTS,
+            'branch_id' => $this->branch->id,
+            'late_deduction_enabled' => false,
+        ]);
+        $this->actingAs($this->officer)->post(route('payroll.runs.calculate', $run))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($this->officer)->post(route('payroll.runs.calculate', $run))
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $item->refresh();
+        $this->assertSame('33500.00', $item->earnings_total);
+        $this->assertSame('4000.00', $item->deductions_total);
+        $this->assertSame(1, $item->components()->where('source', 'manual')->count());
+        $this->assertSame(0, $item->components()->where('name', 'like', 'Late%')->count());
+        $this->assertSame(0, $item->calculation_snapshot['late_deducted_days']);
+    }
+
+    public function test_days_without_entry_are_only_flagged_when_auto_absent_is_off(): void
+    {
+        $policy = BranchPayrollPolicy::forBranch($this->branch->id);
+        $policy->auto_absent_enabled = false;
+        $outcome = app(AttendancePayrollCalculator::class)->attendanceOutcome(
+            $this->employee, CarbonImmutable::parse('2026-12-01'), CarbonImmutable::parse('2026-12-31'), $policy,
+        );
+
+        $this->assertSame(3, $outcome['off_days']);
+        $this->assertSame(5, $outcome['unmarked_days']);
+    }
+
+    public function test_weekly_off_entries_count_as_off_days_and_days_before_joining_are_unpaid(): void
+    {
+        foreach (['2026-12-06', '2026-12-13', '2026-12-20', '2026-12-27'] as $sunday) {
+            BranchHoliday::query()->create([
+                'branch_id' => $this->branch->id, 'holiday_date' => $sunday, 'name' => 'Sunday',
+                'category' => 'weekly_off', 'is_active' => true,
+            ]);
+        }
+        $this->employee->update(['joining_date' => '2026-12-10']);
+
+        $outcome = app(AttendancePayrollCalculator::class)->attendanceOutcome(
+            $this->employee->refresh(), CarbonImmutable::parse('2026-12-01'), CarbonImmutable::parse('2026-12-31'),
+            BranchPayrollPolicy::forBranch($this->branch->id),
+        );
+
+        // 1-9 Dec are before joining; from 10 Dec: Sundays 13, 20, 27 and leave 14-15.
+        $this->assertSame(9, $outcome['pre_joining_days']);
+        $this->assertSame(3, $outcome['weekly_off_days']);
+        $this->assertSame(2, $outcome['leave_days']);
+        $this->assertSame(5, $outcome['off_days']);
+        $this->assertSame(1, $outcome['holiday_days']);
+    }
+
+    public function test_calculation_requires_a_full_calendar_month(): void
+    {
+        $this->actingAs($this->officer)->post(route('payroll.runs.store'), [
+            'branch_id' => $this->branch->id,
+            'period_starts_on' => '2026-12-01',
+            'period_ends_on' => '2026-12-15',
+        ])->assertRedirect();
+        $run = PayrollRun::query()->firstOrFail();
+        $this->actingAs($this->officer)->post(route('payroll.items.store', $run), [
+            'employee_code' => $this->employee->employee_code,
+            'currency_code' => 'PKR',
+        ])->assertRedirect();
+        $item = PayrollItem::query()->firstOrFail();
+
+        $this->actingAs($this->officer)->post(route('payroll.items.calculate', [$run, $item]))
+            ->assertSessionHasErrors('calculation');
+        $this->assertSame(0, $item->components()->count());
+    }
+
+    public function test_calculation_is_blocked_after_the_draft_stage(): void
+    {
+        $run = $this->draftRunWithEmployee();
+        $item = PayrollItem::query()->firstOrFail();
+        $run->update(['status' => 'reviewed']);
+
+        $this->actingAs($this->officer)->post(route('payroll.items.calculate', [$run, $item]))->assertNotFound();
+        $this->actingAs($this->officer)->post(route('payroll.runs.calculate', $run))->assertStatus(409);
+    }
+
+    public function test_only_policy_managers_can_change_payroll_rules(): void
+    {
+        $payload = [
+            'auto_absent_enabled' => '1',
+            'off_status_codes' => 'Absent, OFF',
+            'lates_per_deducted_day' => 3,
+            'allowed_off_days_per_month' => '4',
+            'daily_rate_divisor' => 30,
+        ];
+        $this->actingAs($this->officer)->put(route('payroll.policies.update', $this->branch), $payload)->assertForbidden();
+
+        $admin = User::factory()->create();
+        $admin->assignRole('super-admin');
+        $this->actingAs($admin)->put(route('payroll.policies.update', $this->branch), [
+            ...$payload,
+            'allowed_off_days_per_month' => '2.5',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $policy = BranchPayrollPolicy::query()->where('branch_id', $this->branch->id)->firstOrFail();
+        $this->assertTrue($policy->auto_absent_enabled);
+        $this->assertFalse($policy->late_deduction_enabled);
+        $this->assertSame('2.50', $policy->allowed_off_days_per_month);
+        $this->assertSame('absent,off', $policy->off_status_codes);
+        $this->assertDatabaseHas('audit_logs', ['event' => 'payroll.policy_updated', 'subject_id' => $policy->id]);
+
+        $this->actingAs($admin)->get(route('payroll.index'))->assertOk()->assertSee('Save rules');
+        $this->actingAs($this->officer)->get(route('payroll.index'))->assertOk()->assertDontSee('Save rules');
+    }
+
+    public function test_advance_deduction_is_recorded_as_a_repayment_when_payroll_is_finalized(): void
+    {
+        $advance = EmployeeAdvance::query()->create([
+            'employee_id' => $this->employee->id,
+            'branch_id' => $this->branch->id,
+            'requested_amount' => '10000.00',
+            'approved_amount' => '10000.00',
+            'currency_code' => 'PKR',
+            'reason' => 'Medical bills',
+            'status' => 'disbursed',
+            'disbursed_on' => '2026-11-20',
+            'submitted_by' => $this->officer->id,
+        ]);
+        $advance->repayments()->create(['amount' => '2000.00', 'repaid_on' => '2026-11-30', 'recorded_by' => $this->officer->id]);
+        $run = $this->draftRunWithEmployee();
+        $item = PayrollItem::query()->firstOrFail();
+        $this->actingAs($this->officer)->post(route('payroll.items.calculate', [$run, $item]))->assertSessionHasNoErrors();
+
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', $run))
+            ->assertOk()->assertSee('PKR 8,000.00 still owed');
+        $this->actingAs($this->officer)->post(route('payroll.items.advance-deductions.store', [$run, $item]), [
+            'advance_id' => $advance->id, 'amount' => '9000',
+        ])->assertSessionHasErrors('amount');
+        $this->actingAs($this->officer)->post(route('payroll.items.advance-deductions.store', [$run, $item]), [
+            'advance_id' => $advance->id, 'amount' => '8000',
+        ])->assertSessionHasNoErrors();
+
+        $item->refresh();
+        $this->assertSame('13000.00', $item->deductions_total);
+        $this->assertSame(0, $advance->repayments()->where('reference', 'Payroll run #'.$run->id)->count());
+
+        // Review, approve and finalize by three different people.
+        $reviewer = User::factory()->create();
+        $reviewer->assignRole('payroll-officer');
+        $reviewer->branches()->attach($this->branch);
+        $approver = User::factory()->create();
+        $approver->assignRole('payroll-officer');
+        $approver->branches()->attach($this->branch);
+        $this->actingAs($reviewer)->post(route('payroll.runs.transition', [$run, 'review']))->assertRedirect();
+        $this->actingAs($approver)->post(route('payroll.runs.transition', [$run, 'approve']))->assertRedirect();
+        $this->actingAs($this->officer)->post(route('payroll.runs.transition', [$run, 'finalize']))->assertRedirect();
+
+        $this->assertSame('finalized', $run->refresh()->status);
+        $repayment = $advance->repayments()->where('reference', 'Payroll run #'.$run->id)->firstOrFail();
+        $this->assertSame('8000.00', $repayment->amount);
+        $this->assertSame('2026-12-31', $repayment->repaid_on->toDateString());
+        $this->assertSame('repaid', $advance->refresh()->status);
+    }
+
+    public function test_minutes_late_uses_grace_period(): void
+    {
+        $calculator = app(AttendancePayrollCalculator::class);
+
+        $this->assertSame(0, $calculator->minutesLate('09:10:00', '09:00:00', 10));
+        $this->assertSame(11, $calculator->minutesLate('09:11:00', '09:00:00', 10));
+        $this->assertSame(0, $calculator->minutesLate(null, '09:00:00', 10));
+    }
+
+    private function draftRunWithEmployee(): PayrollRun
+    {
+        $this->actingAs($this->officer)->post(route('payroll.runs.store'), [
+            'branch_id' => $this->branch->id,
+            'period_starts_on' => '2026-12-01',
+            'period_ends_on' => '2026-12-31',
+        ])->assertRedirect();
+        $run = PayrollRun::query()->firstOrFail();
+        $this->actingAs($this->officer)->post(route('payroll.items.store', $run), [
+            'employee_code' => $this->employee->employee_code,
+            'currency_code' => 'PKR',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        return $run;
+    }
+
+    private function buildDecemberScenario(): void
+    {
+        $this->branch = Branch::query()->create(['code' => 'MAIN', 'name' => 'Main Branch', 'is_active' => true]);
+        $department = Department::query()->create(['branch_id' => $this->branch->id, 'name' => 'Operations', 'is_active' => true]);
+        $designation = Designation::query()->create(['name' => 'Officer', 'is_active' => true]);
+        $this->employee = Employee::query()->create([
+            'employee_code' => 'MAIN-001',
+            'full_name' => 'Main Employee',
+            'joining_date' => '2024-01-15',
+            'employment_type' => 'Full-time',
+            'status' => 'active',
+            'branch_id' => $this->branch->id,
+            'department_id' => $department->id,
+            'designation_id' => $designation->id,
+        ]);
+        $this->officer = User::factory()->create();
+        $this->officer->assignRole('payroll-officer');
+        $this->officer->branches()->attach($this->branch);
+
+        EmployeeCompensationRecord::query()->create([
+            'employee_id' => $this->employee->id,
+            'basic_salary' => '30000.00',
+            'currency_code' => 'PKR',
+            'allowances' => [['name' => 'Transport', 'amount' => '3000']],
+            'effective_from' => '2026-01-01',
+            'created_by' => $this->officer->id,
+        ]);
+        $shift = Shift::query()->create([
+            'branch_id' => $this->branch->id,
+            'code' => 'DAY',
+            'name' => 'Day shift',
+            'starts_at' => '09:00:00',
+            'ends_at' => '17:00:00',
+            'grace_period_minutes' => 10,
+            'scheduled_weekdays' => [1, 2, 3, 4, 5, 6],
+            'is_active' => true,
+        ]);
+        EmployeeShiftAssignment::query()->create([
+            'employee_id' => $this->employee->id,
+            'shift_id' => $shift->id,
+            'effective_from' => '2026-11-01',
+        ]);
+        BranchHoliday::query()->create([
+            'branch_id' => $this->branch->id,
+            'holiday_date' => '2026-12-25',
+            'name' => 'Quaid Day',
+            'category' => 'public',
+            'is_active' => true,
+        ]);
+        $leaveType = EmployeeLeaveType::query()->create([
+            'branch_id' => $this->branch->id,
+            'code' => 'CASUAL',
+            'name' => 'Casual leave',
+            'is_paid' => true,
+            'is_active' => true,
+        ]);
+        EmployeeLeaveRequest::query()->create([
+            'employee_id' => $this->employee->id,
+            'branch_id' => $this->branch->id,
+            'leave_type_id' => $leaveType->id,
+            'starts_on' => '2026-12-14',
+            'ends_on' => '2026-12-15',
+            'reason' => 'Family event',
+            'status' => 'approved',
+            'submitted_by' => $this->officer->id,
+        ]);
+        $present = AttendanceStatusOption::query()->create(['branch_id' => $this->branch->id, 'code' => 'present', 'label' => 'Present', 'is_active' => true]);
+        $absent = AttendanceStatusOption::query()->create(['branch_id' => $this->branch->id, 'code' => 'absent', 'label' => 'Absent', 'is_active' => true]);
+
+        // No entry: Sundays 6, 13, 20, 27 and 3 Dec. Leave 14-15. Holiday 25.
+        $noRecord = [3, 6, 13, 14, 15, 20, 25, 27];
+        $late = [7, 8, 9, 10];
+        for ($day = 1; $day <= 31; $day++) {
+            if (in_array($day, $noRecord, true)) {
+                continue;
+            }
+            AttendanceRecord::query()->create([
+                'employee_id' => $this->employee->id,
+                'shift_id' => $shift->id,
+                'status_option_id' => $day === 4 ? $absent->id : $present->id,
+                'work_date' => sprintf('2026-12-%02d', $day),
+                'check_in' => $day === 4 ? null : (in_array($day, $late, true) ? '09:15:00' : ($day === 11 ? '09:10:00' : '08:55:00')),
+                'check_out' => $day === 4 ? null : '17:00:00',
+                'workflow_state' => 'reviewed',
+            ]);
+        }
+    }
+}

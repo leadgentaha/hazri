@@ -165,6 +165,73 @@ class AttendanceController extends Controller
             ->with('status', 'Manual attendance record entered.');
     }
 
+    /**
+     * Mark several unmarked roster rows as present in one go, using each
+     * branch's "present" status. Rows that already have a record, are not
+     * assigned to the shift, or whose branch has no "present" status are skipped.
+     */
+    public function storePresent(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->can('attendance.create'), 403);
+        $data = $request->validate([
+            'work_date' => ['required', 'date_format:Y-m-d'],
+            'entries' => ['required', 'array', 'min:1', 'max:200'],
+            'entries.*' => ['required', 'string', 'regex:/^\d+:\d+$/'],
+        ]);
+        $created = 0;
+        $skipped = 0;
+
+        foreach (array_unique($data['entries']) as $entry) {
+            [$employeeId, $shiftId] = array_map('intval', explode(':', $entry));
+            $saved = DB::transaction(function () use ($request, $data, $employeeId, $shiftId): bool {
+                $employee = Employee::query()->visibleTo($request->user())->whereKey($employeeId)
+                    ->where('status', 'active')->whereNull('archived_at')->lockForUpdate()->first();
+                $shift = Shift::query()->whereIn('branch_id', $this->visibleBranchIds($request->user()))
+                    ->where('is_active', true)->lockForUpdate()->find($shiftId);
+                if (! $employee || ! $shift) {
+                    return false;
+                }
+                $status = AttendanceStatusOption::query()->where('branch_id', $employee->branch_id)
+                    ->where('is_active', true)->whereRaw('LOWER(code) = ?', ['present'])->first();
+                $assigned = $shift->branch_id === $employee->branch_id
+                    && ($shift->department_id === null || $shift->department_id === $employee->department_id)
+                    && EmployeeShiftAssignment::query()->where('employee_id', $employee->id)->where('shift_id', $shift->id)
+                        ->whereDate('effective_from', '<=', $data['work_date'])
+                        ->where(fn (Builder $query) => $query->whereNull('effective_until')->orWhereDate('effective_until', '>=', $data['work_date']))
+                        ->whereNull('cancelled_at')->exists();
+                if (! $status || ! $assigned || AttendanceRecord::query()->where('employee_id', $employee->id)
+                    ->where('shift_id', $shift->id)->whereDate('work_date', $data['work_date'])->exists()) {
+                    return false;
+                }
+                $record = AttendanceRecord::query()->create([
+                    'employee_id' => $employee->id,
+                    'shift_id' => $shift->id,
+                    'status_option_id' => $status->id,
+                    'work_date' => $data['work_date'],
+                    'workflow_state' => 'entered',
+                    'entered_by' => $request->user()->id,
+                ]);
+                $this->appendVersion($record, 'created', $request->user()->id);
+                $this->recordAudit($request, 'attendance.created', $record, [
+                    'shift_id' => $shift->id,
+                    'status_option_id' => $status->id,
+                    'work_date' => $data['work_date'],
+                    'bulk' => true,
+                ]);
+
+                return true;
+            });
+            $saved ? $created++ : $skipped++;
+        }
+
+        $message = "Marked {$created} ".str('employee')->plural($created).' present.';
+        if ($skipped > 0) {
+            $message .= " Skipped {$skipped}: already recorded, not assigned to that shift, or the branch has no status with the code \"present\".";
+        }
+
+        return redirect()->route('attendance.index', ['date' => $data['work_date']])->with('status', $message);
+    }
+
     public function show(Request $request, AttendanceRecord $record): View
     {
         $record = $this->findVisibleRecord($request->user(), $record->id)
@@ -396,7 +463,8 @@ class AttendanceController extends Controller
         $end = $start->endOfMonth();
 
         return $this->visibleRecords($user)
-            ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
+            ->whereDate('work_date', '>=', $start->toDateString())
+            ->whereDate('work_date', '<=', $end->toDateString())
             ->when($filters['branch_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('branch_id', $id)))
             ->when($filters['department_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('department_id', $id)))
             ->when($filters['employee_id'] ?? null, fn (Builder $query, int $id) => $query->where('employee_id', $id))

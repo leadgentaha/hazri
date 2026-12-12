@@ -52,7 +52,7 @@
                             <textarea name="reason" maxlength="2000" required rows="2" class="mt-1 block w-full rounded-lg border-slate-300 text-sm">{{ old('reason') }}</textarea>
                             @error('reason')<span class="text-xs text-red-700">{{ $message }}</span>@enderror
                         </label>
-                        <div class="md:col-span-2"><button class="rounded-lg bg-teal-800 px-4 py-2 text-sm font-medium text-white hover:bg-teal-900">Submit request</button></div>
+                        <div class="md:col-span-2"><button class="rounded-lg bg-hazri-800 px-4 py-2 text-sm font-medium text-white hover:bg-hazri-800">Submit request</button></div>
                     </form>
                 @endcan
 
@@ -195,7 +195,7 @@
                         <label class="text-sm font-medium text-slate-700 md:col-span-2">Reason (stored encrypted)
                             <textarea name="reason" maxlength="2000" required rows="2" class="mt-1 block w-full rounded-lg border-slate-300 text-sm"></textarea>
                         </label>
-                        <div class="md:col-span-2"><button class="rounded-lg bg-teal-800 px-4 py-2 text-sm font-medium text-white hover:bg-teal-900">Submit advance</button></div>
+                        <div class="md:col-span-2"><button class="rounded-lg bg-hazri-800 px-4 py-2 text-sm font-medium text-white hover:bg-hazri-800">Submit advance</button></div>
                     </form>
                 @endcan
                 <div class="mt-5 space-y-3">
@@ -222,7 +222,7 @@
                                     @endcan
                                     @can('advances.disburse')
                                         @if ($advance->status === 'approved')
-                                            <form method="POST" action="{{ route('people-operations.advances.disburse', $advance) }}" class="flex gap-2">@csrf<input type="date" name="disbursed_on" required class="rounded border-slate-300 text-xs"><button class="rounded bg-teal-800 px-2 py-1 text-xs font-medium text-white">Record disbursement</button></form>
+                                            <form method="POST" action="{{ route('people-operations.advances.disburse', $advance) }}" class="flex gap-2">@csrf<input type="date" name="disbursed_on" required class="rounded border-slate-300 text-xs"><button class="rounded bg-hazri-800 px-2 py-1 text-xs font-medium text-white">Record disbursement</button></form>
                                         @endif
                                     @endcan
                                 </div>

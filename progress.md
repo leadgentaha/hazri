@@ -3,9 +3,28 @@
 ## Current overall status
 
 - **Status:** In progress
-- **Current phase:** Phases 6–9 — feature completion and hardening (Phase 5 remains deferred)
+- **Current phase:** Local development continues alongside Phase 10 preflight (production deployment blocked; Phase 5 remains deferred)
 - **Project state:** Phases 1–4 and 8 are complete. Phase 6 leave-balance policy and Phase 7 automated payroll rules remain pending owner confirmation. Phase 9 has database-backed dashboards and local checks; performance-scale, accessibility, backup-restore and formal security reviews are still outstanding. Deployment is not being performed.
-- **Sequence date:** 2026-12-09
+- **Sequence date:** 2026-12-10
+
+## Phase 10 preflight
+
+- Added `deployment.md` with host capability gates, safe release/environment setup, first-install commands, upgrade/rollback guidance, private-file backup/restore requirements, smoke checks, and handover evidence.
+- Added a feature test for the built-in `/up` liveness endpoint; it does not imply database, mail, storage, backup, or production health.
+- Fixed the HR letters index Blade parse error caused by nested echo syntax in its literal placeholder examples; added a regression test that renders the page and checks the placeholders remain literal.
+- Confirmed the repository currently has no application-specific scheduled task or queued job classes. Reassess cron/worker needs when such work is added.
+- Production deployment remains blocked by unverified database/mail/web-SAPI configuration, missing restore evidence, and incomplete Phase 9 operational evidence. The owner chose the existing shared package; its isolation risk and UK data-residency implications remain documented.
+- 2026-12-10: With the owner's authorization, inspected the StackCP account read-only and signed out. Verified Web Hosting Basic on shared Linux in London, web PHP 8.4 (8.3–8.6 selectable), SSH enabled with no keys configured, Scheduled Tasks available, editable document roots, `tahafaisal.me` attached with wildcard SSL, and manual file/database backups downloadable for 12 hours. The requested `hr.tahafaisal.me` subdomain is not present; its parent domain's package-wide Force HTTPS setting is disabled.
+- 2026-12-10: The panel shows unlimited web space and bandwidth, unlimited database count, but a 1 GB per-database quota; one existing database is present and must not be reused. No database server version or SMTP delivery was verified. No prior backups exist. The hosting package shares its execution environment with multiple other sites and is located in the UK; the owner chose the existing package, and data-residency requirements still need review.
+- 2026-12-10: During the initial inspection no hosting settings were changed. Do not put the Laravel project under the current `tahafaisal` public document root; keep its private root outside it and point only the subdomain to `public/`.
+- 2026-12-10: Owner registered an SSH public key and successfully ran read-only checks from their Mac. CLI PHP 8.3.37 and Composer 2.11.3 are available. The listed CLI modules include `pdo_mysql`, `mbstring`, `openssl`, `tokenizer`, `xml`, `fileinfo`, `dom`, `gd`, and `zip`; verify web-SAPI extension parity and Composer platform requirements on the release. The private key and passphrase were not shared.
+- 2026-12-10: With explicit authorization, created `hr.tahafaisal.me` under the existing shared package, mapped it to `hazri/public`, and created the `hazri` and `hazri/public` directories at the account home level. Both directories are empty; no code or employee data was uploaded.
+- 2026-12-10: Created a separate empty database using the `hazrihrms` label; the hosting panel adds a suffix and generates a password. The existing database was not modified. The owner must set/reset the dedicated database password in StackCP and store it privately; no database secret was added to project files or shared in chat.
+- 2026-12-10: Owner confirms the dedicated database password has now been changed and stored privately; no secret was shared. A request to `https://hr.tahafaisal.me` validates TLS but returns HTTP 403, and plain HTTP also returns 403 without redirecting. The document root is empty, so this is not an application health check. Configure and verify an HTTPS redirect scoped to this subdomain (do not toggle the package-wide setting), confirm the database server version, and test the connection during deployment.
+- 2026-12-10: Owner reports phpMyAdmin 5.2.3 (admin UI) and confirms `SELECT VERSION()` returns `10.11.19-MariaDB-log`. The server version is now verified; application database connectivity still needs to be tested during deployment.
+- 2026-12-10: Created `compare.md` as a read-only feature inventory and comparison request for the owner's separate Claude-built HRMS. The owner will return that agent's evidence-based gap list before additional feature priorities are selected.
+- 2026-12-10: Started local Laravel (`127.0.0.1:8000`) and Vite (`127.0.0.1:5173`). `/up` and `/login` respond, Vite CSS/JS are served, and the full test suite passes: 71 tests / 598 assertions.
+- 2026-12-10: Owner requested continued feature development and a running local server. Started Laravel on `127.0.0.1:8000` and Vite on `127.0.0.1:5173`; `/up` and `/login` return/render successfully and Laravel loads Vite CSS/JS. Full suite passed: 71 tests, 598 assertions. Next: owner to prioritize the next new feature; policy-dependent leave balance and automated payroll calculations remain blocked on confirmed business rules.
 
 ## Completed work
 
@@ -123,10 +142,10 @@
 - Interactive zsh PATH now includes Homebrew after applying `brew shellenv zsh`.
 - Docker and common PHP runtime managers: unavailable.
 - Git: available (`git version 2.50.1`).
-- Hosting target reported by owner: StackCP by Shadow Hoster. Specific plan, PHP version/extensions, database version, SSH/Composer, cron, workers, storage and document-root configuration are unverified.
+- Hosting target: StackCP by Shadow Hoster; the account is Web Hosting Basic on shared Linux. Web PHP 8.4 is confirmed. See the Phase 10 preflight above for confirmed features and remaining CLI, database-version, Composer, mail, isolation and backup blockers.
 - ZKTeco K50 integration: explicitly deferred by owner; no device implementation is in the current scope.
 - PHP/Composer/Node tooling is available in zsh. Laravel 13.11.0 is integrated in the project root; local `.env` and APP_KEY exist and are git-ignored.
-- StackCP PHP version and database version remain unknown, so local runtime compatibility with production is not confirmed.
+- StackCP web PHP 8.4 and CLI PHP 8.3.37 satisfy the app's PHP 8.3+ constraint. CLI extensions and Composer 2.11.3 are confirmed; MariaDB `10.11.19` is confirmed. Web-SAPI extension parity, Composer platform checks on the release, and application connectivity remain to be verified.
 - `.env.example` defaults to SQLite for new local setups. This checkout's ignored `.env` uses a generated-credential account scoped to the `hazri_hrms_local` database; no database secret is committed.
 - Authentication decision: use Laravel's built-in authentication/session/password broker primitives with a custom Blade UI and no public registration; use Spatie Permission for roles/permissions, subject to normal dependency audit.
 - Login, logout, active-account check, per-email/IP throttle, server-side permissions, password reset and administrator account management are implemented.
@@ -158,21 +177,51 @@
 
 ## Known issues, risks and decisions
 
-- **Unverified:** StackCP PHP version/extensions and cPanel PHP selector availability.
-- **Unverified:** StackCP MySQL/MariaDB version, SSH/Composer, cron and worker support.
-- **Unverified:** domain document-root configuration and off-site backup destination.
-- The hosting facts were requested; owner confirmed each is currently unknown. Do not claim StackCP deployment compatibility until verified.
+- **Unverified:** StackCP web-SAPI extension parity, SMTP delivery, Composer platform/install checks for this release, database connectivity from the app, HTTPS redirect scoped to the HR subdomain, and off-account backup restoration.
+- StackCP web PHP 8.4, CLI PHP 8.3.37, Composer 2.11.3, MariaDB `10.11.19`, private application/document-root directories, and the dedicated database are confirmed. The directories are empty; no application is deployed.
 - **Deferred:** ZKTeco K50 model, firmware and network mode are not needed unless the owner reactivates integration.
 - Official Homebrew `.pkg` signature/notarization passed. Owner installed Homebrew manually; installer downloads were cleaned up.
 - **Unconfirmed:** payroll period, rounding, statutory/tax assumptions, leave, advance, overtime and approval rules.
 - Payroll is a manual ledger: earnings and deductions are user-entered; the app only sums them and prevents deductions from exceeding entered earnings. The owner approved finalizing these manually entered totals. No pay frequency, absence, leave, advances, overtime, tax or statutory deduction formula is inferred.
 - Phase 6 leave balance/accrual computation and advance eligibility limits remain unimplemented pending policy.
 - Phase 9 now has a synthetic 10,000-row SQLite query-plan/pagination check, a keyboard skip link, response security headers and production-default secure cookies. Production-scale performance measurements, backup restoration and formal accessibility/security reviews remain unverified. Local dependency audits and automated feature tests are not substitutes for those operational checks.
-- Shadow Hoster public marketing pages describe cPanel hosting, conflicting with the user's report of StackCP. The exact product/plan and account features remain unverified; no deployment was attempted.
+- The inspected account is a StackCP Web Hosting Basic shared Linux package. It reports unlimited web space/bandwidth and database count, but a 1 GB per-database quota. No deployment was attempted.
 - **Unconfirmed:** production branch list, devices, employee volumes and future attendance policy. Current branch-scoped users are assigned one or more branches in User management; HR Admin and Super Admin have organization-wide access.
 - Local MySQL application data includes existing users; do not assume a blank database or run destructive reset/seed operations against it. PHPUnit remains isolated to in-memory SQLite.
 - No assumptions have been made for payroll or attendance rules.
 - No real employee or device data should be introduced into source control or tests.
+
+## 2026-12-12 — Desktop parity: attendance-based payroll
+
+- Compared this app with the desktop Hazri 4.9.3 list in `Hazri-Comparison.xlsx`. The sheet's five "Not verified" rows (login/roles/audit, documents/photos, letter versions, payroll approval steps, owner view-only) are implemented here; see the comparison table in `plan.md`.
+- Owner confirmed rules: salary covers 30 days including 4 allowed off days a month (Sundays); off days beyond that (no entry, absent/off status, leave, weekly off) are deducted at basic ÷ 30; every 3 lates = 1 day when late deduction is on; manual adjustments allowed; ZKTeco stays deferred.
+- Second migration `2026_12_12_110000_switch_payroll_policy_to_monthly_off_allowance` renames the policy columns to `allowed_off_days_per_month` and `off_status_codes`.
+- Added `branch_payroll_policies` migration, `BranchPayrollPolicy` model, `AttendancePayrollCalculator` service, Calculate actions (per employee and whole period), a rules form on the Payroll page, a calculation summary on each payroll item, the `payroll.policy.manage` permission and `PayrollCalculationTest` (9 tests).
+- Fixed: adding an employee with reviewed attendance to payroll selected `attendance_status_options.name`, which does not exist (column is `label`).
+- **Not yet run on PHP 8.4:** the build environment only had PHP 8.3, which cannot load the locked Symfony 8 packages. Files were syntax-checked; run the full suite locally before relying on it.
+- After pulling these files locally run: `php artisan migrate` then `php artisan db:seed --class=RolePermissionSeeder` (adds the new permission; note it re-syncs the built-in roles' permissions) then `php artisan test`.
+- **Deployment risk found:** `composer.lock` needs PHP 8.4.1+ (Symfony 8.2), but StackCP CLI PHP is 8.3.37. Composer install and artisan commands on the host will fail until CLI PHP 8.4 is available or the lock is resolved for 8.3.
+
+## 2026-12-12 — Frontend redesign and remaining payroll/attendance features
+
+- New layout: grouped sidebar (Time, People, Money, Settings) with icons, mobile slide-out menu, sticky header with today's date, consistent Hazri palette (`resources/css/app.css` tokens), visible borders on every form control, auto-fading success messages, `data-confirm` prompts (used on payroll Finalize and Mark all present).
+- Dashboard: greeting, permission-based shortcuts (Mark attendance, Add employee, Leave requests, Run payroll, Issue a letter) and a "Waiting for you" strip for pending approvals.
+- Attendance: **Mark all present** on the daily screen creates entered records for every unmarked scheduled employee on the page, using each branch's status with code `present`; existing, unassigned or other-branch rows are skipped. Route `attendance.present.store`; test in `ManualAttendanceWorkflowTest`.
+- Payroll: **advance deductions**. Draft payroll items list each disbursed advance with the amount still owed; staff choose how much to deduct. The deduction is stored as a component with source `advance:{id}` (no schema change) and turned into an advance repayment record (reference `Payroll run #id`, dated the period end) when the payroll is finalized; the advance is marked repaid when nothing is owed. Outstanding amounts subtract deductions already sitting in unfinalized payrolls, so the same money cannot be deducted twice. Test in `PayrollCalculationTest`.
+- Third-party design skills downloaded into `.claude/skills` (204 active) and `.claude/skill-library` (git-ignored).
+- **Tests still not run on PHP 8.4.** Run `php artisan test` locally.
+
+## 2026-12-12 — StackCP review for deployment
+
+- Panel re-checked (no panel settings changed): web PHP 8.4; full-path PHP 8.4 must be used for CLI/Composer (plain `php` is StackCP's 8.3 system build); PHP upload/time limits are sufficient; `hr.tahafaisal.me` → `hazri/public`; SSH `unimore.pk@ssh.gb.stackcp.com`; StackCDN in front with dynamic cache that skips cookie responses.
+- Code: trusted CDN proxy headers (fixes shared login rate limit and HTTPS detection behind StackCDN) and added an app-only HTTPS redirect behind `FORCE_HTTPS` (default off). Test: `tests/Feature/HttpsRedirectTest.php`.
+- `deployment.md` now has step-by-step StackCP deployment instructions.
+
+## 2026-12-12 — Full suite green
+
+- Fixed date-range filters (payroll calculator, monthly attendance report, payroll attendance snapshot) that skipped the last day of the month on SQLite.
+- Owner ran `php artisan test` on PHP 8.4: **85 passed (703 assertions)**.
+- Added `scripts/deploy-stackcp.sh`: builds a release from the last commit (no-dev Composer, Vite build), uploads with rsync while keeping the server's `.env` and `storage`, runs migrations and `optimize` with the full-path PHP 8.4, and has `--first-install` and `--find-php` modes.
 
 ## Current work
 
@@ -183,8 +232,8 @@
 - Phase 7 manual payroll lifecycle and PDFs are implemented. Automated salary/attendance/leave/advance/tax/overtime calculations remain disabled until policy is provided.
 - Phase 8 hiring, budgets and letters are complete; the full test suite verifies letter PDF generation and salary-letter authorization.
 - Phase 9 role-aware dashboard is implemented and scoped; realistic data/performance, accessibility, backup restoration and formal security-review evidence remain outstanding.
-- Local environment provisioning: PHP/Composer/Node and MySQL 8.4 are installed. Host-specific PHP/database support still must be confirmed before deployment.
-- StackCP remains the target but its capability baseline must be verified before fixing Laravel/runtime deployment requirements.
+- Local environment provisioning: PHP/Composer/Node and MySQL 8.4 are installed. The local Laravel and Vite development servers are currently running on loopback ports 8000 and 5173.
+- StackCP's control-panel features have been reviewed. Do not deploy until remaining runtime/mail/HTTPS/backup checks and Phase 9 evidence are completed; keep shared-package isolation and UK data-residency risks explicit.
 
 ## Setup/deployment commands discovered
 
@@ -198,11 +247,12 @@ node --version
 npm --version
 ```
 
-The commands work in interactive zsh after adding Homebrew's shell environment. MySQL 8.4.13 is running locally with a database-scoped Hazri development account; the StackCP database remains unverified.
+The commands work in interactive zsh after adding Homebrew's shell environment. MySQL 8.4.13 is running locally with a database-scoped Hazri development account; the separate StackCP database is MariaDB `10.11.19` and has not yet been connected to the application.
 
 ## Next precise action
 
-1. Obtain owner-approved payroll, leave-balance/accrual, advance eligibility, overtime, tax/statutory and attendance policy before implementing any corresponding calculations.
-2. Complete Phase 9 with realistic-scale query/performance checks, accessibility review and an actual backup restore test; do not claim those checks without evidence.
-3. Keep ZKTeco/device integration deferred unless the owner reactivates Phase 5 with device/network details.
-4. Do not deploy until the account's exact StackCP/cPanel product and PHP/database/Composer/cron/document-root capabilities are verified.
+1. Run `php artisan migrate`, the role seeder and the full test suite locally; then check a real month of attendance with the new Calculate button.
+2. Optional: set a default advance instalment rule (deductions are currently chosen per payroll).
+3. Obtain owner-approved leave-balance/accrual, advance eligibility, overtime and tax/statutory policy before implementing any corresponding calculations.
+4. Complete Phase 9 with realistic-scale query/performance checks, accessibility review and an actual backup restore test; do not claim those checks without evidence.
+5. Keep ZKTeco/device integration deferred unless the owner reactivates Phase 5 with device/network details. Production deployment remains gated by the host-specific checks in `deployment.md`.

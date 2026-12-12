@@ -5,7 +5,7 @@
 
 @section('content')
     <div class="mb-6">
-        <a href="{{ route('attendance.index', ['date' => $record->work_date->format('Y-m-d')]) }}" class="text-sm font-medium text-teal-800 hover:text-teal-950">← Back to daily attendance</a>
+        <a href="{{ route('attendance.index', ['date' => $record->work_date->format('Y-m-d')]) }}" class="text-sm font-medium text-hazri-800 hover:text-ink">← Back to daily attendance</a>
     </div>
     @if (session('status'))
         <div role="status" class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('status') }}</div>
@@ -20,7 +20,7 @@
                 <h2 class="text-lg font-semibold">{{ $record->employee->employee_code }} · {{ $record->employee->full_name }}</h2>
                 <p class="mt-1 text-sm text-slate-600">{{ $record->employee->branch->name }} · {{ $record->employee->department?->name ?? 'No department' }} · {{ $record->shift->name }} · {{ $record->work_date->format('M j, Y') }}</p>
             </div>
-            <span class="rounded-full bg-teal-50 px-3 py-1.5 text-sm font-medium text-teal-800">{{ ucfirst($record->workflow_state) }}</span>
+            <span class="rounded-full bg-hazri-50 px-3 py-1.5 text-sm font-medium text-hazri-800">{{ ucfirst($record->workflow_state) }}</span>
         </div>
         <dl class="mt-5 grid gap-4 sm:grid-cols-2">
             <div><dt class="text-xs uppercase tracking-wide text-slate-500">Manual status</dt><dd class="mt-1 font-medium">{{ $record->statusOption->label }}</dd></div>
@@ -42,21 +42,21 @@
                 <label class="text-sm font-medium text-slate-700">Check-in<input name="check_in" type="time" value="{{ $record->check_in ? substr($record->check_in, 0, 5) : '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
                 <label class="text-sm font-medium text-slate-700">Check-out<input name="check_out" type="time" value="{{ $record->check_out ? substr($record->check_out, 0, 5) : '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
                 <label class="text-sm font-medium text-slate-700 sm:col-span-2">Note<textarea name="note" rows="2" maxlength="5000" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5">{{ $record->note }}</textarea></label>
-                <div class="sm:col-span-2"><button class="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white">Save correction</button></div>
+                <div class="sm:col-span-2"><button class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Save correction</button></div>
             </form>
         </section>
     @endif
 
     <div class="mb-6 flex flex-wrap gap-3">
         @if ($canSubmit)
-            <form method="POST" action="{{ route('attendance.submit', $record) }}">@csrf<button class="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white">Submit for review</button></form>
+            <form method="POST" action="{{ route('attendance.submit', $record) }}">@csrf<button class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Submit for review</button></form>
         @endif
         @if ($canReview && $record->workflow_state === 'submitted')
             <form method="POST" action="{{ route('attendance.review', $record) }}" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
                 @csrf
                 <label class="text-sm font-medium">Decision<select name="decision" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="reviewed">Approve / mark reviewed</option><option value="returned">Return for correction</option></select></label>
                 <label class="text-sm font-medium">Reason <span class="font-normal text-slate-500">(required when returning)</span><input name="reason" maxlength="2000" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                <button class="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white">Save review</button>
+                <button class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Save review</button>
             </form>
         @elseif ($canReview && $record->workflow_state === 'reviewed')
             <form method="POST" action="{{ route('attendance.reopen', $record) }}" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">

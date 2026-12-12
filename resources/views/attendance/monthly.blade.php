@@ -4,13 +4,13 @@
 @section('heading', 'Monthly attendance report')
 
 @section('content')
-    <div class="mb-6"><a href="{{ route('attendance.index') }}" class="text-sm font-medium text-teal-800 underline">← Daily attendance</a></div>
+    <div class="mb-6"><a href="{{ route('attendance.index') }}" class="text-sm font-medium text-hazri-800 underline">← Daily attendance</a></div>
     <form method="GET" action="{{ route('attendance.reports.monthly') }}" class="mb-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-5">
         <label class="text-sm font-medium">Month<input type="month" name="month" value="{{ $month }}" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
         <label class="text-sm font-medium">Branch<select name="branch_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All assigned branches</option>@foreach ($branches as $branch)<option value="{{ $branch->id }}" @selected(($filters['branch_id'] ?? '') == $branch->id)>{{ $branch->name }}</option>@endforeach</select></label>
         <label class="text-sm font-medium">Department<select name="department_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All departments</option>@foreach ($departments as $department)<option value="{{ $department->id }}" @selected(($filters['department_id'] ?? '') == $department->id)>{{ $department->name }}</option>@endforeach</select></label>
         <label class="text-sm font-medium">Employee ID<input name="employee_id" type="number" min="1" value="{{ $filters['employee_id'] ?? '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-        <div class="flex items-end"><button class="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white">Run report</button></div>
+        <div class="flex items-end"><button class="w-full rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Run report</button></div>
     </form>
 
     <div class="mb-5 flex flex-wrap gap-2">

@@ -191,6 +191,18 @@ class HiringAndLettersWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_letter_template_index_renders_supported_placeholders_literally(): void
+    {
+        [$branch] = $this->createOrganization('NORTH');
+        $hrAdmin = $this->userWithRole('hr-admin', $branch);
+
+        $this->actingAs($hrAdmin)
+            ->get(route('letters.index'))
+            ->assertOk()
+            ->assertSee('<code>{{employee_name}}</code>', false)
+            ->assertSee('<code>{{salary}}</code>', false);
+    }
+
     public function test_letter_templates_are_versioned_snapshotted_encrypted_and_revocable(): void
     {
         [$branch, , , $employee] = $this->createOrganization('NORTH');

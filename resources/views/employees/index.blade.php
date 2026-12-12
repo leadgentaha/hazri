@@ -27,7 +27,7 @@
                     <a href="{{ route('employees.imports.create') }}" class="inline-flex items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Import CSV</a>
                 @endcan
                 @can('employees.create')
-                    <a href="{{ route('employees.create') }}" class="inline-flex items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">Add employee</a>
+                    <a href="{{ route('employees.create') }}" class="inline-flex items-center justify-center rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-hazri-800">Add employee</a>
                 @endcan
             </div>
         </div>
@@ -36,11 +36,11 @@
             <div class="xl:col-span-2">
                 <label for="search" class="sr-only">Search by employee ID or name</label>
                 <input id="search" name="search" type="search" value="{{ request('search') }}" maxlength="100" placeholder="Search ID or name"
-                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
             </div>
             <div>
                 <label for="branch-filter" class="sr-only">Branch</label>
-                <select id="branch-filter" name="branch_id" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                <select id="branch-filter" name="branch_id" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                     <option value="">All assigned branches</option>
                     @foreach ($branches as $branch)
                         <option value="{{ $branch->id }}" @selected(request('branch_id') == $branch->id)>{{ $branch->name }}</option>
@@ -49,7 +49,7 @@
             </div>
             <div>
                 <label for="department-filter" class="sr-only">Department</label>
-                <select id="department-filter" name="department_id" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                <select id="department-filter" name="department_id" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                     <option value="">All departments</option>
                     @foreach ($departments as $department)
                         <option value="{{ $department->id }}" @selected(request('department_id') == $department->id)>{{ $department->name }} · {{ $department->branch->name }}</option>
@@ -57,7 +57,7 @@
                 </select>
             </div>
             <div class="flex gap-2">
-                <select name="status" aria-label="Employment status" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                <select name="status" aria-label="Employment status" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                     <option value="">All statuses</option>
                     <option value="active" @selected(request('status') === 'active')>Active</option>
                     <option value="inactive" @selected(request('status') === 'inactive')>Inactive</option>
@@ -66,7 +66,7 @@
             </div>
             <label class="inline-flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
                 <input type="checkbox" name="include_archived" value="1" @checked(request()->boolean('include_archived'))
-                    class="size-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600">
+                    class="size-4 rounded border-slate-300 text-hazri-700 focus:ring-hazri-600">
                 Include archived records
             </label>
         </form>
@@ -85,7 +85,7 @@
                     @forelse ($employees as $employee)
                         <tr>
                             <td class="px-3 py-4">
-                                <a href="{{ route('employees.show', $employee) }}" class="font-semibold text-teal-800 hover:text-teal-950">{{ $employee->full_name }}</a>
+                                <a href="{{ route('employees.show', $employee) }}" class="font-semibold text-hazri-800 hover:text-ink">{{ $employee->full_name }}</a>
                                 <p class="mt-1 text-xs text-slate-500">{{ $employee->employee_code }}</p>
                             </td>
                             <td class="px-3 py-4">

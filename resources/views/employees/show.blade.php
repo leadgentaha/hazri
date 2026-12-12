@@ -9,7 +9,7 @@
     @endif
 
     <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <a href="{{ route('employees.index') }}" class="text-sm font-medium text-teal-800 hover:text-teal-950">← Back to directory</a>
+        <a href="{{ route('employees.index') }}" class="text-sm font-medium text-hazri-800 hover:text-ink">← Back to directory</a>
         <div class="flex flex-wrap gap-2">
             @if (! $employee->archived_at)
                 @can('employees.update')
@@ -36,7 +36,7 @@
                     <img src="{{ route('employees.photo.show', $employee) }}" alt="Photo of {{ $employee->full_name }}" class="size-20 rounded-xl object-cover">
                 @endif
                 <div>
-                <p class="text-sm font-medium text-teal-800">{{ $employee->employee_code }}</p>
+                <p class="text-sm font-medium text-hazri-800">{{ $employee->employee_code }}</p>
                 <h2 class="mt-1 text-2xl font-semibold tracking-tight">{{ $employee->full_name }}</h2>
                 <p class="mt-1 text-sm text-slate-600">{{ $employee->designation->name }} · {{ $employee->branch->name }}</p>
                 </div>
@@ -179,7 +179,7 @@
                     @error('reporting_manager_id') <span class="mt-1 block text-xs text-red-700">{{ $message }}</span> @enderror
                 </label>
                 <div class="sm:col-span-2">
-                    <button type="submit" class="rounded-lg bg-teal-800 px-4 py-2 text-sm font-medium text-white hover:bg-teal-900">Rehire employee</button>
+                    <button type="submit" class="rounded-lg bg-hazri-800 px-4 py-2 text-sm font-medium text-white hover:bg-hazri-800">Rehire employee</button>
                 </div>
             </form>
         </section>
@@ -265,7 +265,7 @@
                         @error('allowances.*.name')<span class="mt-1 block text-xs text-red-700">{{ $message }}</span>@enderror
                         @error('allowances.*.amount')<span class="mt-1 block text-xs text-red-700">{{ $message }}</span>@enderror
                     </fieldset>
-                    <button class="mt-4 rounded-lg bg-teal-800 px-4 py-2 text-sm font-medium text-white hover:bg-teal-900">Save compensation</button>
+                    <button class="mt-4 rounded-lg bg-hazri-800 px-4 py-2 text-sm font-medium text-white hover:bg-hazri-800">Save compensation</button>
                 </form>
             @endif
         </section>
@@ -298,7 +298,7 @@
                     <label class="text-sm font-medium text-slate-700">Account number<input name="account_number" maxlength="100" required value="{{ old('account_number') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm">@error('account_number')<span class="mt-1 block text-xs text-red-700">{{ $message }}</span>@enderror</label>
                     <label class="text-sm font-medium text-slate-700">IBAN <span class="font-normal text-slate-500">(optional)</span><input name="iban" maxlength="100" value="{{ old('iban') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm">@error('iban')<span class="mt-1 block text-xs text-red-700">{{ $message }}</span>@enderror</label>
                     <label class="text-sm font-medium text-slate-700">Effective from<input name="effective_from" type="date" required value="{{ old('effective_from', today()->format('Y-m-d')) }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm">@error('effective_from')<span class="mt-1 block text-xs text-red-700">{{ $message }}</span>@enderror</label>
-                    <div class="sm:col-span-2"><button class="rounded-lg bg-teal-800 px-4 py-2 text-sm font-medium text-white hover:bg-teal-900">Save bank details</button></div>
+                    <div class="sm:col-span-2"><button class="rounded-lg bg-hazri-800 px-4 py-2 text-sm font-medium text-white hover:bg-hazri-800">Save bank details</button></div>
                 </form>
             @endif
         </section>
@@ -318,7 +318,7 @@
                             <div class="grid gap-3 sm:grid-cols-2">
                                 <label class="text-sm font-medium text-slate-700">
                                     Category
-                                    <input type="text" name="category" maxlength="64" required value="{{ old('category') }}" class="mt-1 block w-full rounded-lg border-slate-300 text-sm focus:border-teal-700 focus:ring-teal-700" placeholder="Employment">
+                                    <input type="text" name="category" maxlength="64" required value="{{ old('category') }}" class="mt-1 block w-full rounded-lg border-slate-300 text-sm focus:border-hazri-700 focus:ring-hazri-700" placeholder="Employment">
                                     @error('category')
                                         <span class="mt-1 block text-xs text-red-700">{{ $message }}</span>
                                     @enderror
@@ -331,7 +331,7 @@
                                     @enderror
                                 </label>
                             </div>
-                            <button type="submit" class="mt-3 rounded-lg bg-teal-800 px-4 py-2 text-sm font-medium text-white hover:bg-teal-900">Upload document</button>
+                            <button type="submit" class="mt-3 rounded-lg bg-hazri-800 px-4 py-2 text-sm font-medium text-white hover:bg-hazri-800">Upload document</button>
                         </form>
                     @endcan
                 @endif
@@ -351,7 +351,7 @@
                                 </p>
                             </div>
                             <div class="flex gap-3">
-                                <a href="{{ route('employees.documents.download', [$employee, $document]) }}" class="text-sm font-medium text-teal-800 hover:text-teal-950">Download</a>
+                                <a href="{{ route('employees.documents.download', [$employee, $document]) }}" class="text-sm font-medium text-hazri-800 hover:text-ink">Download</a>
                                 @can('employees.documents.archive')
                                     <form method="POST" action="{{ route('employees.documents.archive', [$employee, $document]) }}" onsubmit="return confirm('Archive this document? Its history will be retained.');">
                                         @csrf

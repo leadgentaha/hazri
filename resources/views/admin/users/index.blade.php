@@ -24,7 +24,7 @@
             </div>
             @can('users.manage')
                 @can('roles.manage')
-                    <a href="{{ route('admin.users.create') }}" class="inline-flex items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">
+                    <a href="{{ route('admin.users.create') }}" class="inline-flex items-center justify-center rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-hazri-800">
                         Create user
                     </a>
                 @endcan
@@ -34,7 +34,7 @@
         <form method="GET" action="{{ route('admin.users.index') }}" class="mt-5 flex flex-col gap-2 sm:flex-row">
             <label for="search" class="sr-only">Search users</label>
             <input id="search" name="search" type="search" value="{{ request('search') }}" maxlength="100" placeholder="Search by name or email"
-                class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                class="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
             <button type="submit" class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Search</button>
         </form>
 
@@ -70,7 +70,7 @@
                                                 <label class="inline-flex items-center gap-1.5 text-xs text-slate-700">
                                                     <input type="checkbox" name="role_ids[]" value="{{ $role->id }}"
                                                         @checked($managedUser->roles->contains('id', $role->id))
-                                                        class="size-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600">
+                                                        class="size-3.5 rounded border-slate-300 text-hazri-700 focus:ring-hazri-600">
                                                     {{ str($role->name)->replace('-', ' ')->title() }}
                                                 </label>
                                             @endforeach
@@ -82,14 +82,14 @@
                                                     <label class="inline-flex items-center gap-1.5 text-xs text-slate-700">
                                                         <input type="checkbox" name="branch_ids[]" value="{{ $branch->id }}"
                                                             @checked($managedUser->branches->contains('id', $branch->id))
-                                                            class="size-3.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600">
+                                                            class="size-3.5 rounded border-slate-300 text-hazri-700 focus:ring-hazri-600">
                                                         {{ $branch->name }}
                                                     </label>
                                                 @endforeach
                                             </div>
                                         </details>
                                         @unless ($managedUser->is(auth()->user()))
-                                            <button type="submit" class="text-xs font-semibold text-teal-800 hover:text-teal-950">Save roles</button>
+                                            <button type="submit" class="text-xs font-semibold text-hazri-800 hover:text-ink">Save roles</button>
                                         @else
                                             <p class="text-xs text-slate-500">Your own roles cannot be changed here.</p>
                                         @endunless
@@ -113,7 +113,7 @@
                                             @csrf
                                             @method('PATCH')
                                             <input type="hidden" name="is_active" value="{{ $managedUser->is_active ? '0' : '1' }}">
-                                            <button type="submit" class="text-xs font-semibold {{ $managedUser->is_active ? 'text-red-700 hover:text-red-900' : 'text-teal-800 hover:text-teal-950' }}">
+                                            <button type="submit" class="text-xs font-semibold {{ $managedUser->is_active ? 'text-red-700 hover:text-red-900' : 'text-hazri-800 hover:text-ink' }}">
                                                 {{ $managedUser->is_active ? 'Deactivate' : 'Activate' }}
                                             </button>
                                         </form>

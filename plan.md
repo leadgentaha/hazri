@@ -9,12 +9,39 @@
 
 This plan is the required implementation roadmap. It contains exactly 10 major phases. Phase 5 is retained in the original sequence but deferred by the owner; manual attendance checking is in scope instead.
 
+## Owner-confirmed attendance and payroll rules (2026-12-12)
+
+The owner compared this Laravel Hazri with the desktop Hazri 4.9.3 feature list (`Hazri-Comparison.xlsx`) and confirmed these rules so the desktop's automatic attendance and payroll features can be added. They are stored per branch (`branch_payroll_policies`) and can be changed by users with `payroll.policy.manage` (Super Admin by default):
+
+- **Salary covers 30 days, including 4 allowed off days per month (normally the Sundays).** One day's pay = monthly basic salary ÷ 30.
+- An **off day** is any day in the month that is not worked and is not a paid branch holiday: no attendance entry (switchable per branch), a status in the branch's off codes (default `absent,off,leave`), approved leave, or a `weekly_off` holiday entry. **Off days beyond the allowance are deducted** at the day rate. Paid branch holidays (`public`/`organization`) are not off days.
+- Days before the joining date are unpaid and deducted at the day rate.
+- **Late** = check-in later than shift start plus the shift's grace minutes. Late deduction can be turned **On/Off** per branch; when on, **every 3 late arrivals deduct 1 day**.
+- **Manual adjustments** (extra pay or deductions with a reason) can be added to any employee in a draft period and are kept on recalculation; after finalization, corrections go through separate adjustments. Calculated lines are marked `calculated`; recalculation replaces only those. Finalized payroll stays locked.
+- Rules were revised the same day: the first version treated only scheduled shift days as workdays and gave 4 free leave days on top; the owner replaced it with the 30-day / 4 off days model above.
+- Still not decided, so still not calculated: advance-repayment deductions (instalment amount and timing), overtime, tax and statutory deductions.
+- ZKTeco device integration stays deferred (owner decision 2026-12-12).
+
+## Feature comparison with desktop Hazri 4.9.3 (2026-12-12)
+
+| Area | This Laravel Hazri | Desktop Hazri 4.9.3 | Result |
+| --- | --- | --- | --- |
+| Login, password reset, roles, branch scope, audit log | Implemented (`AuthenticatedSessionController`, `RolePermissionSeeder`, `AuditLog`) | Owner view-only mode | Equivalent: the `read-only-auditor` role is view-only |
+| Employee documents and photos | Implemented, private disk (`EmployeeDocumentController`, `EmployeePhotoController`) | Not listed | Laravel ahead |
+| Letter templates with versions, issue, revoke, PDF | Implemented (`HrLetterController` issue/revoke, versioned templates) | Letters tab | Laravel ahead |
+| Payroll review, approve, finalize, pay, locked snapshots | Implemented (`PayrollController::transition`) | Not listed | Laravel ahead |
+| Automatic absent and late counting | **Added 2026-12-12** (`AttendancePayrollCalculator`) | Yes | Was missing, now built |
+| Payroll deductions for off days and late | **Added 2026-12-12** (30-day salary, 4 allowed off days, late On/Off) | Yes, with late On/Off and 4 free leaves | Was missing, now built |
+| Advance deductions in payroll | **Added 2026-12-12**: chosen per payroll, repayment recorded on finalize | Yes | Built |
+| Quick "Mark present" | **Added 2026-12-12**: Mark all present on the daily screen | Yes | Built |
+| ZKTeco device punches | Deferred | Yes | Deferred by owner |
+
 ## Phase 1 — Repository, Hosting and Architecture Audit
 
 - **Status:** Complete
 - **Objective:** Establish a verified implementation and deployment baseline.
-- **Scope:** Inspect repository state, local and cPanel PHP/database/tooling capabilities, integration network architecture, and security/deployment assumptions.
-- **Dependencies:** Existing repository (none in current workspace); owner-provided hosting details. StackCP by Shadow Hoster is the reported target; exact plan capabilities remain unverified.
+- **Scope:** Inspect repository state, local and hosting-panel PHP/database/tooling capabilities, integration network architecture, and security/deployment assumptions.
+- **Dependencies:** Existing repository (none in current workspace); owner-provided hosting details. The StackCP account was inspected read-only; specific CLI, database-version, Composer, SMTP, isolation and backup constraints remain.
 - **Tasks:**
   - Inventory the workspace and application state.
   - Record PHP, Composer, database, SSH, cron, queue, extension and document-root capabilities.
@@ -23,7 +50,7 @@ This plan is the required implementation roadmap. It contains exactly 10 major p
   - Define module boundaries, branch scoping, audit, file storage and deployment architecture.
 - **Expected deliverables:** Architecture decisions, hosting constraints, unresolved questions and this 10-phase plan.
 - **Test strategy:** Verify the local runtime and scaffold; request host capabilities and record unknowns. Validate hosting-specific assumptions before deployment.
-- **Definition of done:** Repository and architecture baseline, local requirements and unresolved hosting facts are documented. StackCP deployment compatibility remains explicitly gated until the account capabilities are verified.
+- **Definition of done:** Repository and architecture baseline, local requirements and unresolved hosting facts are documented. StackCP deployment compatibility remains explicitly gated until the remaining host requirements are verified.
 
 ## Phase 2 — Foundation, Design System and Authentication
 
@@ -54,7 +81,8 @@ This plan is the required implementation roadmap. It contains exactly 10 major p
 - **Scope:** Shifts, assignments, configurable attendance rules, daily manual attendance, review/correction history, exception handling and reports. Biometric punch ingestion is out of current scope.
 - **Dependencies:** Phase 3 employees and organization records.
 - **Tasks:** Implement branch-scoped shifts, effective-dated assignments and configurable branch attendance labels. Implement employee/date/shift manual records, unmarked roster visibility without absence inference, entered/submitted/reviewed/returned states, supervisor review/reopen, correction reasons and encrypted version history, duplicate prevention, monthly reports, exports and print views.
-- **Expected deliverables:** Manual attendance workflow and role-scoped daily/monthly reports. Payroll may retain snapshots of reviewed attendance, but no default attendance statuses/workdays or automatic late/absence/overtime calculations are enabled.
+- **Expected deliverables:** Manual attendance workflow and role-scoped daily/monthly reports. Automatic off-day and late counting is now available for payroll using the owner-confirmed branch rules above; overtime is still not calculated.
+- **Added 2026-12-12:** "Mark all present" for the daily roster. **Next:** show off-day and late counts on the monthly attendance report.
 - **Test strategy:** Duplicate prevention, branch isolation, review permissions, correction history, missing/unmarked records, date/shift edge cases and confirmed attendance rules.
 - **Definition of done:** Manual entries and review/correction actions are auditable, role/branch scoped and covered by tests. Payroll only consumes reviewed attendance according to owner-confirmed rules; payroll consumption is not implemented.
 
@@ -75,21 +103,23 @@ This plan is the required implementation roadmap. It contains exactly 10 major p
 - **Objective:** Implement time-off and advance salary workflows.
 - **Scope:** Leave types/policies/balances, requests and approvals, holidays, calendars, advances and repayment ledgers.
 - **Dependencies:** Phases 3-4 employee, attendance and shift data; owner confirmations for leave and advance rules.
-- **Tasks:** Implemented branch-scoped leave types/requests, overlap checks, approval history, holidays, advances and explicit repayment entries. Leave balance/accrual calculations, advance eligibility caps and payroll deductions remain disabled pending owner policy.
+- **Tasks:** Implemented branch-scoped leave types/requests, overlap checks, approval history, holidays, advances and explicit repayment entries. Approved leave now feeds payroll as off days, which share the 4-per-month allowance with Sundays and absences. Annual leave balances/accrual and advance eligibility caps remain disabled pending owner policy.
+- **Added 2026-12-12:** advance deductions are chosen per employee in a draft payroll and recorded as repayments when the payroll is finalized; pending deductions count against the balance so the same advance is never deducted twice. A default instalment rule is optional.
 - **Expected deliverables:** Auditable leave and advance workflows.
 - **Test strategy:** Accrual, overlap, approval, balance, repayment, duplicate deduction and branch-scope tests.
 - **Definition of done:** Request and repayment workflow tests pass with no silently edited balances or duplicate advances/deductions. Balance/accrual features remain incomplete until policy is confirmed.
 
 ## Phase 7 — Payroll and Salary Slips
 
-- **Status:** In progress
+- **Status:** In progress (attendance-based calculation added 2026-12-12)
 - **Objective:** Produce reproducible, locked and auditable payroll.
 - **Scope:** Salary structures, effective dates, reviewed-attendance snapshots, manually entered earning/deduction components, drafts, separate review/approval/finalization, payment recording, separate adjustments and PDF slips. Automated salary, attendance, leave, advance, tax, statutory and overtime calculations are disabled pending owner rules.
 - **Dependencies:** Phases 3, 4 and 6; owner-confirmed payroll and advance rules.
 - **Tasks:** Implemented manual component ledger, encrypted compensation/attendance snapshots, transaction-locked state transitions, branch-scoped duplicate-run prevention, adjustments that do not mutate finalized records and permission-checked PDF slips. Owner confirmed that manually entered amounts may be finalized without an explicit policy record; all automated payroll calculations remain disabled.
-- **Expected deliverables:** Tested manual payroll workflow. Automated payroll calculation/reconciliation awaits owner-confirmed policy.
+- **Added 2026-12-12:** branch payroll rules screen (Payroll page), per-employee and whole-period **Calculate** on one-month draft periods, calculated earnings (basic salary, allowances) and deductions (off days beyond the 4 allowed, days before joining, late), manual adjustments kept on recalculation, an encrypted calculation summary per employee, audit events `payroll.calculated` and `payroll.policy_updated`, and tests in `tests/Feature/PayrollCalculationTest.php`. Also fixed the reviewed-attendance snapshot, which selected a non-existent `name` column on status options.
+- **Expected deliverables:** Tested manual and attendance-calculated payroll workflow. Advance, overtime, tax and statutory calculations await owner-confirmed policy.
 - **Test strategy:** Test exact-cent component totals, deductions not exceeding earnings, duplicate periods, branch scope, separate approvals, immutable finalized runs, adjustments and PDF authorization/rendering. Do not invent payroll formula tests.
-- **Definition of done:** Manual payroll is reproducible and locked after finalization with controlled, auditable correction paths. Automated calculations remain blocked until policy is approved.
+- **Definition of done:** Payroll is reproducible and locked after finalization with controlled, auditable correction paths; calculated lines match the confirmed rules in tests and on a real month of data. Advance, overtime, tax and statutory calculations remain blocked until policy is approved.
 
 ## Phase 8 — Hiring, Hiring Budget and HR Letters
 
@@ -115,11 +145,11 @@ This plan is the required implementation roadmap. It contains exactly 10 major p
 
 ## Phase 10 — Production Deployment and Handover
 
-- **Status:** Not started
+- **Status:** In progress (account preflight complete; production deployment remains blocked)
 - **Objective:** Deploy and hand over a supported production system.
 - **Scope:** cPanel configuration, HTTPS, environment, migrations, first super admin, private storage, cron, queue, backups, monitoring, smoke tests and guides.
 - **Dependencies:** Phase 9; verified StackCP/cPanel capabilities. K50 capabilities are required only if the owner reactivates Phase 5.
-- **Tasks:** Configure public document root; run migrations; configure scheduled jobs and bounded workers; create secure operations/users; document rollback and backups.
-- **Expected deliverables:** Production deployment, smoke-test evidence, administrator/user/device/deployment guides and known limitations.
+- **Tasks:** Added a deployment runbook covering release gates, private document root, environment, migrations, initial administrator, upgrades/rollback, private-file backups and smoke tests. Added a test for Laravel's built-in liveness endpoint. StackCP inspection and owner-provided SSH output confirmed web PHP 8.4, CLI PHP 8.3.37, Composer 2.11.3, expected CLI extensions, SSH access, scheduled-task UI, editable document roots, parent-domain wildcard SSL, and manual downloadable backups retained for 12 hours. The owner selected the existing shared package. The owner-authorized `hr.tahafaisal.me` subdomain points to an empty private-root `hazri/public` directory, and a separate empty Hazri database is provisioned with its password stored privately. MariaDB `10.11.19` is confirmed; database connectivity from the app is not yet tested. HTTPS TLS validates, but the empty subdomain returns 403 over both HTTP and HTTPS and plain HTTP does not redirect. Web-SAPI extensions, SMTP, safe scoped HTTPS enforcement, backup restoration and Phase 9 operational evidence remain outstanding. No application-specific scheduled tasks or queued jobs exist. Production deployment remains blocked; the owner requested continued local feature development.
+- **Expected deliverables:** Production deployment, smoke-test and restored-backup evidence, administrator/user/deployment guides and known limitations. Device integration remains deferred under Phase 5.
 - **Test strategy:** Production smoke tests, permission checks, HTTPS/debug verification, backup restore and scheduled-work/queue checks.
-- **Definition of done:** Deployment is usable and secure, all critical paths are verified, and remaining exceptions are documented and accepted.
+- **Definition of done:** Deployment is usable and secure, host capabilities are verified, backup restoration and critical paths pass, and remaining exceptions are documented and accepted. The runbook alone does not complete this phase.

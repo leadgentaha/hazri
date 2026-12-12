@@ -5,7 +5,7 @@
 
 @section('content')
     <div class="mb-6">
-        <a href="{{ route('employees.imports.create') }}" class="text-sm font-medium text-teal-800 hover:text-teal-950">← Start another import</a>
+        <a href="{{ route('employees.imports.create') }}" class="text-sm font-medium text-hazri-800 hover:text-ink">← Start another import</a>
     </div>
 
     @if ($errors->any())
@@ -24,12 +24,12 @@
         @if ($batch->status === 'completed')
             <p class="mt-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">This batch was imported on {{ $batch->completed_at->format('M j, Y H:i') }}. It cannot be processed again.</p>
         @elseif ($batch->error_row_count > 0)
-            <a href="{{ route('employees.imports.errors', $batch) }}" class="mt-3 inline-flex text-sm font-medium text-teal-800 underline hover:text-teal-950">Download row error report</a>
+            <a href="{{ route('employees.imports.errors', $batch) }}" class="mt-3 inline-flex text-sm font-medium text-hazri-800 underline hover:text-ink">Download row error report</a>
         @endif
         @if ($batch->status === 'previewed' && $batch->valid_row_count > 0)
             <form method="POST" action="{{ route('employees.imports.commit', $batch) }}" class="mt-5" onsubmit="return confirm('Import the valid rows shown in this preview? Rows with errors will be skipped.');">
                 @csrf
-                <button type="submit" class="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">Import {{ $batch->valid_row_count }} valid row(s)</button>
+                <button type="submit" class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-hazri-800">Import {{ $batch->valid_row_count }} valid row(s)</button>
             </form>
         @endif
     </section>

@@ -24,24 +24,24 @@
                 <div>
                     <label for="branch-code" class="mb-1 block text-sm font-medium text-slate-700">Branch code</label>
                     <input id="branch-code" name="code" value="{{ old('code') }}" required maxlength="32" autocomplete="off"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                 </div>
                 <div>
                     <label for="branch-name" class="mb-1 block text-sm font-medium text-slate-700">Branch name</label>
                     <input id="branch-name" name="name" value="{{ old('name') }}" required maxlength="255"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                 </div>
                 <div>
                     <label for="branch-phone" class="mb-1 block text-sm font-medium text-slate-700">Phone <span class="font-normal text-slate-500">(optional)</span></label>
                     <input id="branch-phone" name="phone" value="{{ old('phone') }}" maxlength="32"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                 </div>
                 <div>
                     <label for="branch-address" class="mb-1 block text-sm font-medium text-slate-700">Address <span class="font-normal text-slate-500">(optional)</span></label>
                     <textarea id="branch-address" name="address" rows="2" maxlength="5000"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">{{ old('address') }}</textarea>
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">{{ old('address') }}</textarea>
                 </div>
-                <button type="submit" class="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">Add branch</button>
+                <button type="submit" class="w-full rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-hazri-800">Add branch</button>
             </form>
 
             <div class="mt-6 border-t border-slate-100 pt-4">
@@ -67,7 +67,7 @@
                                     <input name="address" value="{{ $branch->address }}" maxlength="5000" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
                                 </label>
                             </div>
-                            <button type="submit" class="text-sm font-medium text-teal-800 hover:text-teal-950">Save branch</button>
+                            <button type="submit" class="text-sm font-medium text-hazri-800 hover:text-ink">Save branch</button>
                         </form>
                         <form method="POST" action="{{ route('organization.branches.status', $branch) }}" onsubmit="return confirm('Change this branch status? Existing employee history will be retained.');" class="mt-2">
                             @csrf
@@ -92,7 +92,7 @@
                 <div>
                     <label for="department-branch" class="mb-1 block text-sm font-medium text-slate-700">Branch</label>
                     <select id="department-branch" name="branch_id" required
-                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                         <option value="">Select a branch</option>
                         @foreach ($activeBranches as $branch)
                             <option value="{{ $branch->id }}" @selected(old('branch_id') == $branch->id)>{{ $branch->name }} ({{ $branch->code }})</option>
@@ -102,9 +102,9 @@
                 <div>
                     <label for="department-name" class="mb-1 block text-sm font-medium text-slate-700">Department name</label>
                     <input id="department-name" name="name" value="{{ old('name') }}" required maxlength="255"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                 </div>
-                <button type="submit" class="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">Add department</button>
+                <button type="submit" class="w-full rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-hazri-800">Add department</button>
             </form>
 
             <div class="mt-6 border-t border-slate-100 pt-4">
@@ -119,7 +119,7 @@
                             <label class="flex-1 text-xs font-medium text-slate-600">Department name
                                 <input name="name" value="{{ $department->name }}" required maxlength="255" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
                             </label>
-                            <button type="submit" class="text-sm font-medium text-teal-800 hover:text-teal-950">Save</button>
+                            <button type="submit" class="text-sm font-medium text-hazri-800 hover:text-ink">Save</button>
                         </form>
                         <form method="POST" action="{{ route('organization.departments.status', $department) }}" onsubmit="return confirm('Change this department status? Existing employee history will be retained.');" class="mt-2">
                             @csrf
@@ -144,9 +144,9 @@
                 <div>
                     <label for="designation-name" class="mb-1 block text-sm font-medium text-slate-700">Designation name</label>
                     <input id="designation-name" name="name" value="{{ old('name') }}" required maxlength="255"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100">
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-hazri-600 focus:outline-none focus:ring-2 focus:ring-hazri-100">
                 </div>
-                <button type="submit" class="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">Add designation</button>
+                <button type="submit" class="w-full rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-hazri-800">Add designation</button>
             </form>
 
             <div class="mt-6 border-t border-slate-100 pt-4">
@@ -161,7 +161,7 @@
                             <label class="flex-1 text-xs font-medium text-slate-600">Designation name
                                 <input name="name" value="{{ $designation->name }}" required maxlength="255" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
                             </label>
-                            <button type="submit" class="text-sm font-medium text-teal-800 hover:text-teal-950">Save</button>
+                            <button type="submit" class="text-sm font-medium text-hazri-800 hover:text-ink">Save</button>
                         </form>
                         <form method="POST" action="{{ route('organization.designations.status', $designation) }}" onsubmit="return confirm('Change this designation status? Existing employee history will be retained.');" class="mt-2">
                             @csrf

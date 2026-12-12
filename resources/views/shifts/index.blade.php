@@ -52,19 +52,19 @@
                 </label>
                 <label class="flex items-center gap-2 self-end pb-3 text-sm text-slate-700">
                     <input type="hidden" name="ends_next_day" value="0">
-                    <input type="checkbox" name="ends_next_day" value="1" @checked(old('ends_next_day')) class="rounded border-slate-300 text-teal-700">
+                    <input type="checkbox" name="ends_next_day" value="1" @checked(old('ends_next_day')) class="rounded border-slate-300 text-hazri-700">
                     Ends on the following day
                 </label>
                 <fieldset class="sm:col-span-2 lg:col-span-3">
                     <legend class="text-sm font-medium text-slate-700">Scheduled weekdays <span class="font-normal text-slate-500">(leave blank until confirmed)</span></legend>
                     <div class="mt-2 flex flex-wrap gap-4">
                         @foreach ([1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 7 => 'Sunday'] as $day => $label)
-                            <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="scheduled_weekdays[]" value="{{ $day }}" @checked(in_array($day, old('scheduled_weekdays', []))) class="rounded border-slate-300 text-teal-700">{{ $label }}</label>
+                            <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="scheduled_weekdays[]" value="{{ $day }}" @checked(in_array($day, old('scheduled_weekdays', []))) class="rounded border-slate-300 text-hazri-700">{{ $label }}</label>
                         @endforeach
                     </div>
                 </fieldset>
                 <div class="sm:col-span-2 lg:col-span-3">
-                    <button class="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">Create shift</button>
+                    <button class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-hazri-800">Create shift</button>
                 </div>
             </form>
         </section>
@@ -95,7 +95,7 @@
                     </div>
                     @if ($canManageShifts)
                         <details class="mt-4">
-                            <summary class="cursor-pointer text-sm font-medium text-teal-800">Edit shift details</summary>
+                            <summary class="cursor-pointer text-sm font-medium text-hazri-800">Edit shift details</summary>
                             <form method="POST" action="{{ route('shifts.update', $shift) }}" class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                 @csrf @method('PUT')
                                 <input type="hidden" name="branch_id" value="{{ $shift->branch_id }}">
@@ -120,7 +120,7 @@
                                         @endforeach
                                     </div>
                                 </fieldset>
-                                <div class="sm:col-span-2 lg:col-span-3"><button class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white">Save shift</button></div>
+                                <div class="sm:col-span-2 lg:col-span-3"><button class="rounded-lg bg-hazri-700 px-4 py-2 text-sm font-semibold text-white">Save shift</button></div>
                             </form>
                         </details>
                     @endif
@@ -146,7 +146,7 @@
                 </label>
                 <label class="text-sm font-medium text-slate-700">Effective from<input name="effective_from" type="date" required value="{{ old('effective_from', today()->format('Y-m-d')) }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
                 <label class="text-sm font-medium text-slate-700">Effective until <span class="font-normal text-slate-500">(optional)</span><input name="effective_until" type="date" value="{{ old('effective_until') }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                <div class="sm:col-span-2 lg:col-span-4"><button class="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white">Add assignment</button></div>
+                <div class="sm:col-span-2 lg:col-span-4"><button class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Add assignment</button></div>
             </form>
         </section>
     @endif
@@ -190,7 +190,7 @@
                 <label class="text-sm font-medium text-slate-700">Branch<select name="branch_id" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">@foreach ($branches as $branch)<option value="{{ $branch->id }}">{{ $branch->name }}</option>@endforeach</select></label>
                 <label class="text-sm font-medium text-slate-700">Option code<input name="code" maxlength="32" required placeholder="e.g. PRESENT" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
                 <label class="text-sm font-medium text-slate-700">Display label<input name="label" maxlength="64" required placeholder="Owner-defined category" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                <div class="sm:col-span-3"><button class="rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white">Add status option</button></div>
+                <div class="sm:col-span-3"><button class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Add status option</button></div>
             </form>
         </section>
     @endif

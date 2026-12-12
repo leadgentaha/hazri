@@ -55,6 +55,12 @@ return [
     'url' => env('APP_URL', 'http://localhost'),
 
     /*
+    | Redirect HTTP to HTTPS for this app only (see RedirectToHttps). Keep off
+    | until the host's proxy is confirmed to send X-Forwarded-Proto.
+    */
+    'force_https' => (bool) env('FORCE_HTTPS', false),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------

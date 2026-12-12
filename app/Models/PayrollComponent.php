@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PayrollComponent extends Model
 {
-    protected $fillable = ['payroll_item_id', 'component_type', 'name', 'amount', 'notes', 'created_by'];
+    protected $fillable = ['payroll_item_id', 'component_type', 'source', 'name', 'amount', 'notes', 'created_by'];
 
     protected function casts(): array
     {

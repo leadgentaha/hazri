@@ -40,7 +40,7 @@ class ManualAttendanceWorkflowTest extends TestCase
         $this->actingAs($operator)
             ->get(route('attendance.index', ['date' => '2026-12-07']))
             ->assertOk()
-            ->assertSee('No manual entry')
+            ->assertSee('Not marked')
             ->assertSee('North Employee');
 
         $this->actingAs($operator)
@@ -165,6 +165,41 @@ class ManualAttendanceWorkflowTest extends TestCase
         $this->actingAs($operator)
             ->get(route('attendance.reports.monthly', ['month' => '2026-12', 'branch_id' => $south['branch']->id]))
             ->assertNotFound();
+    }
+
+    public function test_mark_all_present_creates_records_and_skips_unassigned_or_existing_rows(): void
+    {
+        $north = $this->createOrganization('NORTH');
+        $south = $this->createOrganization('SOUTH');
+        $operator = $this->userWithRole('attendance-operator', $north['branch']);
+        $shift = $this->createShift($north);
+        $this->assign($north['employee'], $shift);
+        $this->createStatus($north['branch'], 'PRESENT', 'Present');
+        $southShift = $this->createShift($south);
+        $this->assign($south['employee'], $southShift);
+        $this->createStatus($south['branch'], 'PRESENT', 'Present');
+
+        $this->actingAs($operator)->get(route('attendance.index', ['date' => '2026-12-07']))
+            ->assertOk()->assertSee('Mark all 1 present');
+
+        $entries = [
+            $north['employee']->id.':'.$shift->id,
+            $south['employee']->id.':'.$southShift->id,
+        ];
+        $this->actingAs($operator)->post(route('attendance.present.store'), ['work_date' => '2026-12-07', 'entries' => $entries])
+            ->assertRedirect()->assertSessionHas('status', fn ($message) => str_contains($message, 'Marked 1 employee present') && str_contains($message, 'Skipped 1'));
+        $this->actingAs($operator)->post(route('attendance.present.store'), ['work_date' => '2026-12-07', 'entries' => [$entries[0]]])
+            ->assertSessionHas('status', fn ($message) => str_contains($message, 'Marked 0 employees present'));
+
+        $this->assertSame(1, AttendanceRecord::query()->count());
+        $record = AttendanceRecord::query()->firstOrFail();
+        $this->assertSame($north['employee']->id, $record->employee_id);
+        $this->assertSame('entered', $record->workflow_state);
+        $this->assertDatabaseHas('attendance_record_versions', ['attendance_record_id' => $record->id, 'action' => 'created']);
+
+        $viewer = User::factory()->create();
+        $this->actingAs($viewer)->post(route('attendance.present.store'), ['work_date' => '2026-12-07', 'entries' => [$entries[0]]])
+            ->assertForbidden();
     }
 
     public function test_shift_configuration_has_no_default_statuses_and_rejects_overlapping_assignments(): void

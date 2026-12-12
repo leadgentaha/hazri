@@ -26,3 +26,7 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Downloaded third-party Claude skills (large; reinstall from their GitHub repos)
+/.claude/skills/
+/.claude/skill-library/

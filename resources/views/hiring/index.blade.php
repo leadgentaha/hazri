@@ -36,7 +36,7 @@
                             <label class="text-sm font-medium text-slate-700">Currency code<input name="currency_code" minlength="3" maxlength="3" pattern="[A-Za-z]{3}" class="mt-1 block w-full rounded-lg border-slate-300 text-sm"></label>
                             <label class="text-sm font-medium text-slate-700 md:col-span-3">Private notes<textarea name="notes" maxlength="5000" rows="2" class="mt-1 block w-full rounded-lg border-slate-300 text-sm"></textarea></label>
                         @endcan
-                        <div class="md:col-span-3"><button class="rounded-lg bg-teal-800 px-4 py-2 text-sm font-medium text-white">Add to pipeline</button></div>
+                        <div class="md:col-span-3"><button class="rounded-lg bg-hazri-800 px-4 py-2 text-sm font-medium text-white">Add to pipeline</button></div>
                     </form>
                 @endcan
 
@@ -49,7 +49,7 @@
                                     <p class="text-sm text-slate-600">{{ $candidate->designation->name }} · {{ $candidate->branch->name }}{{ $candidate->department ? ' · '.$candidate->department->name : '' }}</p>
                                     <p class="mt-1 text-xs text-slate-500">Applied {{ $candidate->applied_on->format('M j, Y') }} · {{ $candidate->source ?: 'Source not recorded' }} · {{ ucfirst($candidate->status) }}</p>
                                     @if ($candidate->converted_employee_id)
-                                        <a class="text-sm text-teal-800 underline" href="{{ route('employees.show', $candidate->converted_employee_id) }}">Employee record created</a>
+                                        <a class="text-sm text-hazri-800 underline" href="{{ route('employees.show', $candidate->converted_employee_id) }}">Employee record created</a>
                                     @endif
                                     @if ($canViewSensitive)
                                         <p class="mt-2 text-sm">{{ $candidate->email ?: 'No email' }} · {{ $candidate->phone ?: 'No phone' }}</p>
@@ -98,7 +98,7 @@
                             @if ($canViewDocuments && $candidate->documents->isNotEmpty())
                                 <ul class="mt-3 space-y-1 text-sm">
                                     @foreach ($candidate->documents as $document)
-                                        <li><a class="text-teal-800 underline" href="{{ route('hiring.candidates.documents.download', [$candidate, $document]) }}">{{ $document->original_name }}</a> · {{ $document->category }}</li>
+                                        <li><a class="text-hazri-800 underline" href="{{ route('hiring.candidates.documents.download', [$candidate, $document]) }}">{{ $document->original_name }}</a> · {{ $document->category }}</li>
                                     @endforeach
                                 </ul>
                             @endif
@@ -114,11 +114,11 @@
                             @can('employees.create')
                                 @can('hiring.sensitive.view')
                                     @if ($candidate->status === 'offer' && ! $candidate->converted_employee_id)
-                                        <form method="POST" action="{{ route('hiring.candidates.convert', $candidate) }}" class="mt-3 grid gap-2 rounded-lg border border-teal-100 p-3 sm:grid-cols-4">@csrf
+                                        <form method="POST" action="{{ route('hiring.candidates.convert', $candidate) }}" class="mt-3 grid gap-2 rounded-lg border border-hazri-100 p-3 sm:grid-cols-4">@csrf
                                             <input name="employee_code" maxlength="64" pattern="[A-Za-z0-9_-]+" required placeholder="New employee code" class="rounded border-slate-300 text-sm">
                                             <input type="date" name="joining_date" required class="rounded border-slate-300 text-sm">
                                             <input name="employment_type" maxlength="64" required placeholder="Employment type" class="rounded border-slate-300 text-sm">
-                                            <button class="rounded bg-teal-800 px-3 py-2 text-sm font-medium text-white">Hire and create employee</button>
+                                            <button class="rounded bg-hazri-800 px-3 py-2 text-sm font-medium text-white">Hire and create employee</button>
                                         </form>
                                     @endif
                                 @endcan
@@ -146,7 +146,7 @@
                         <label class="text-sm font-medium">Period ends<input type="date" name="period_ends_on" required class="mt-1 block w-full rounded border-slate-300 text-sm"></label>
                         <label class="text-sm font-medium">Requested budget<input type="number" name="requested_amount" min="0.01" step="0.01" required class="mt-1 block w-full rounded border-slate-300 text-sm"></label>
                         <label class="text-sm font-medium">Notes<input name="notes" maxlength="2000" class="mt-1 block w-full rounded border-slate-300 text-sm"></label>
-                        <div class="md:col-span-4"><button class="rounded-lg bg-teal-800 px-4 py-2 text-sm font-medium text-white">Submit budget</button></div>
+                        <div class="md:col-span-4"><button class="rounded-lg bg-hazri-800 px-4 py-2 text-sm font-medium text-white">Submit budget</button></div>
                     </form>
                 @endcan
                 <div class="mt-5 space-y-4">

@@ -107,6 +107,10 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::post('/runs/{run}/items/{item}/components', [PayrollController::class, 'storeComponent'])->middleware('can:payroll.create')->name('components.store');
         Route::delete('/runs/{run}/items/{item}/components/{component}', [PayrollController::class, 'deleteComponent'])->middleware('can:payroll.create')->name('components.destroy');
         Route::post('/runs/{run}/items/{item}/adjustments', [PayrollController::class, 'storeAdjustment'])->middleware('can:payroll.create')->name('adjustments.store');
+        Route::post('/runs/{run}/calculate', [PayrollController::class, 'calculateRun'])->middleware('can:payroll.create')->name('runs.calculate');
+        Route::post('/runs/{run}/items/{item}/advance-deductions', [PayrollController::class, 'storeAdvanceDeduction'])->middleware('can:payroll.create')->name('items.advance-deductions.store');
+        Route::post('/runs/{run}/items/{item}/calculate', [PayrollController::class, 'calculateItem'])->middleware('can:payroll.create')->name('items.calculate');
+        Route::put('/policies/{branch}', [PayrollController::class, 'updatePolicy'])->middleware('can:payroll.policy.manage')->name('policies.update');
         Route::post('/runs/{run}/transition/{action}', [PayrollController::class, 'transition'])->name('runs.transition');
         Route::get('/runs/{run}/items/{item}/slip', [PayrollController::class, 'slip'])->middleware('can:payroll.print')->name('slip');
     });
@@ -158,6 +162,9 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::post('/', [AttendanceController::class, 'store'])
             ->middleware('can:attendance.create')
             ->name('store');
+        Route::post('/mark-present', [AttendanceController::class, 'storePresent'])
+            ->middleware('can:attendance.create')
+            ->name('present.store');
         Route::get('/{record}', [AttendanceController::class, 'show'])
             ->middleware('can:attendance.view')
             ->name('show');

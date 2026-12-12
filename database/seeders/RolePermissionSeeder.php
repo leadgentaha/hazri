@@ -69,6 +69,7 @@ class RolePermissionSeeder extends Seeder
             'payroll.mark-paid',
             'payroll.export',
             'payroll.print',
+            'payroll.policy.manage',
             'hiring.view',
             'hiring.manage',
             'hiring.sensitive.view',

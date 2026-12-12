@@ -10,7 +10,7 @@ class PayrollItem extends Model
 {
     protected $fillable = [
         'payroll_run_id', 'employee_id', 'currency_code', 'earnings_total', 'deductions_total',
-        'net_total', 'employee_snapshot', 'salary_snapshot', 'attendance_snapshot',
+        'net_total', 'employee_snapshot', 'salary_snapshot', 'attendance_snapshot', 'calculation_snapshot',
     ];
 
     protected function casts(): array
@@ -22,6 +22,7 @@ class PayrollItem extends Model
             'employee_snapshot' => 'encrypted:array',
             'salary_snapshot' => 'encrypted:array',
             'attendance_snapshot' => 'encrypted:array',
+            'calculation_snapshot' => 'encrypted:array',
         ];
     }
 

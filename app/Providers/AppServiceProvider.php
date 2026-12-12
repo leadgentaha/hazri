@@ -7,6 +7,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 
@@ -40,6 +41,10 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(3)->by($key);
         });
+
+        if (config('app.force_https')) {
+            URL::forceScheme('https');
+        }
 
         Gate::before(
             fn (User $user, string $ability): ?bool => $user->hasRole('super-admin') ? true : null
