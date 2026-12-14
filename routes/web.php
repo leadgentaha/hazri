@@ -16,6 +16,7 @@ use App\Http\Controllers\EmployeeImportController;
 use App\Http\Controllers\EmployeePhotoController;
 use App\Http\Controllers\HiringController;
 use App\Http\Controllers\HrLetterController;
+use App\Http\Controllers\LeaveCalendarController;
 use App\Http\Controllers\OrganizationController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\PeopleOperationsController;
@@ -58,6 +59,9 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         ->name('dashboard');
     Route::prefix('people-operations')->name('people-operations.')->group(function (): void {
         Route::get('/', [PeopleOperationsController::class, 'index'])->name('index');
+        Route::get('/calendar', LeaveCalendarController::class)
+            ->middleware('can:leaves.view')
+            ->name('calendar');
         Route::post('/leave-types', [PeopleOperationsController::class, 'storeLeaveType'])
             ->middleware('can:leaves.update')
             ->name('leave-types.store');

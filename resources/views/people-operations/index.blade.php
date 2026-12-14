@@ -16,6 +16,7 @@
                         <h2 class="text-lg font-semibold">Leave requests</h2>
                         <p class="mt-1 text-sm text-slate-600">Requests retain their decision and correction history. Date overlap is checked against pending and approved requests.</p>
                     </div>
+                    <a href="{{ route('people-operations.calendar') }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Calendar view</a>
                 </div>
 
                 @can('leaves.create')
