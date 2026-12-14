@@ -86,6 +86,10 @@ DB_DATABASE=<dedicated-database-name>
 DB_USERNAME=<dedicated-database-user>
 DB_PASSWORD=<secret>
 
+LOG_STACK=daily
+LOG_LEVEL=warning
+LOG_DAILY_DAYS=30
+
 SESSION_DRIVER=database
 SESSION_SECURE_COOKIE=true
 CACHE_STORE=database
@@ -98,6 +102,9 @@ MAIL_PORT=<host-issued-smtp-port>
 MAIL_USERNAME=<smtp-user>
 MAIL_PASSWORD=<secret>
 MAIL_FROM_ADDRESS=<verified-sender-address>
+
+BACKUP_KEEP=7          # backup sets kept in storage/app/backups
+BACKUP_TIME=02:00      # daily, via the scheduler
 ```
 
 Use the exact database and SMTP values supplied by the provider; do not assume localhost, a port, or an encryption scheme. Create a dedicated Hazri database and user rather than using the existing database, and confirm the provider's 1 GB per-database quota is sufficient. The database session/cache/queue tables are created by the application's migrations; use the database settings above for this autoscaling package. No application jobs currently require a queue worker. Protect `.env` from web access and never commit or send it in support messages. Generate `APP_KEY` once for this installation and keep a protected copy separate from the site backup. Do not regenerate or rotate it casually: employee contact fields are encrypted with it.
@@ -133,9 +140,25 @@ Test restoration against a separate database and directory first. Never test res
 
 ## Scheduled work and queues
 
-The current codebase has no application-specific scheduled tasks or queued job classes. The StackCP panel supports Scheduled Tasks, but no cron entry or continuously running queue worker is currently required. Recheck this before enabling any feature that schedules work or dispatches jobs.
+Hazri schedules three tasks: a daily backup (`hazri:backup` at `BACKUP_TIME`), a daily clean-up of expired password-reset links, and a five-minute heartbeat that System status uses to confirm cron is running. Add one StackCP Scheduled Task that runs every minute:
 
-If future releases add scheduled tasks, Laravel's scheduler normally needs the host cron facility to run `php artisan schedule:run` once per minute. If they add queued jobs, confirm the host supports a supervised worker or an appropriate bounded worker invocation. Do not configure an unmonitored, unlimited shared-host worker without provider guidance.
+```bash
+cd ~/hazri && PHP84 artisan schedule:run >> /dev/null 2>&1
+```
+
+No queued jobs exist, so no queue worker is needed.
+
+## Backups
+
+`php artisan hazri:backup` writes a set to `storage/app/backups/hazri-YYYYMMDD-HHMMSS/`: `database.sql.gz` (a full SQL dump made in PHP, so `mysqldump` is not needed) and `private-files.zip` (uploaded documents and photos; needs the PHP zip extension). Files are readable only by the site user, and only the newest `BACKUP_KEEP` sets are kept. Use `--no-files` for a database-only backup.
+
+A backup on the same account is not enough. At least weekly, download the newest set to a separate, encrypted location, and keep `.env` (with `APP_KEY`) separately: encrypted employee fields cannot be read without that key.
+
+**Restore test (do this before go-live, never on the live database):** create an empty test database, import with `gunzip -c database.sql.gz | mysql -h HOST -u USER -p TEST_DB` (or phpMyAdmin's Import), unzip `private-files.zip` into a copy's `storage/app/private`, point a copy of the app at it with the same `APP_KEY`, and sign in. The automated tests restore a dump into SQLite; a MariaDB restore has not been tested yet.
+
+## Readiness checks
+
+Run `PHP84 artisan hazri:preflight` after installing and after each upgrade. Then sign in as a super-admin and open **Settings > System status**: it runs the same checks in the web server's PHP (extensions, HTTPS, secure cookies, mail, storage, last backup, cron heartbeat). Resolve every **Fix** item before real use. Delete or deactivate the `admin@hazri.test` test login if it exists; it is only created outside production.
 
 ## Smoke checks and handover
 

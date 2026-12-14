@@ -288,3 +288,8 @@ The commands work in interactive zsh after adding Homebrew's shell environment. 
 
 - `TestAdminSeeder` creates one fixed super-admin for testing (`admin@hazri.test` / `Hazri@12345`) and runs with `php artisan migrate --seed` outside production. `DemoDataSeeder` uses the same login.
 - Fixed `php artisan db:seed`: three permissions were listed twice in `RolePermissionSeeder`, which made the default seed fail with a unique-constraint error.
+
+## 2026-12-14 — Production-readiness review and ten improvements
+
+- Added: My account password change; Audit log screen; Approvals inbox; leave and holiday calendar; System status page and `hazri:preflight`; `hazri:backup` (SQL dump plus private files, pruning) with a scheduler (daily backup, reset-link clean-up, cron heartbeat).
+- Backup restore is tested into SQLite; a MySQL dump was produced read-only from the local database; a MariaDB restore is still to be tested on the host.

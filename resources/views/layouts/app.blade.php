@@ -22,6 +22,7 @@
         'payroll' => '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>',
         'organization' => '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-4h4v4"/>',
         'approvals' => '<path d="M4 13.5l3.5-8h9l3.5 8V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>',
+        'system' => '<rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M8.5 20.5h7M12 16.5v4M7 11l2.5-2.5 2.5 2.5 4-4"/>',
         'audit' => '<path d="M12 3.5l7 3v5.5c0 4.2-3 7.4-7 8.5-4-1.1-7-4.3-7-8.5V6.5z"/><path d="M9 12l2 2 4-4"/>',
         'users' => '<circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/><path d="M17.5 3.5l1 1.2 1.5.3-1 1.2.2 1.5-1.7-.6-1.7.6.2-1.5-1-1.2 1.5-.3z"/>',
     ];
@@ -47,6 +48,7 @@
             ['label' => 'Organization', 'route' => 'organization.index', 'match' => 'organization.*', 'icon' => 'organization', 'show' => $authUser->can('organization.manage')],
             ['label' => 'User management', 'route' => 'admin.users.index', 'match' => 'admin.users.*', 'icon' => 'users', 'show' => $authUser->can('users.view')],
             ['label' => 'Audit log', 'route' => 'admin.audit.index', 'match' => 'admin.audit.*', 'icon' => 'audit', 'show' => $authUser->can('audit.view')],
+            ['label' => 'System status', 'route' => 'admin.system.index', 'match' => 'admin.system.*', 'icon' => 'system', 'show' => $authUser->can('settings.manage')],
         ],
     ];
     $initials = collect(preg_split('/\s+/', trim($authUser->name)))->filter()->take(2)->map(fn ($part) => mb_strtoupper(mb_substr($part, 0, 1)))->join('');

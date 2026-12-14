@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Admin\SystemStatusController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\ApprovalsController;
 use App\Http\Controllers\AttendanceController;
@@ -51,6 +52,9 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     Route::get('/admin/audit', [AuditLogController::class, 'index'])
         ->middleware('can:audit.view')
         ->name('admin.audit.index');
+    Route::get('/admin/system', SystemStatusController::class)
+        ->middleware('can:settings.manage')
+        ->name('admin.system.index');
     Route::put('/account/password', [AccountController::class, 'updatePassword'])
         ->middleware('throttle:password-change')
         ->name('account.password.update');
