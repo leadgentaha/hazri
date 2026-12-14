@@ -27,13 +27,30 @@
                 <p class="mt-1 text-sm">Status: <span class="font-semibold capitalize">{{ $run->status }}</span>@if ($run->paid_on) · Paid on {{ $run->paid_on->format('M j, Y') }}@endif</p>
             </div>
             <div class="flex flex-wrap gap-2">
-                @if ($run->status === 'draft' && auth()->user()->can('payroll.review') && auth()->user()->can('employees.salary.view'))
-                    <form method="POST" action="{{ route('payroll.runs.transition', [$run, 'review']) }}">@csrf<button class="rounded-lg border px-3 py-2 text-sm">Submit for review</button></form>
-                @elseif ($run->status === 'reviewed' && auth()->user()->can('payroll.approve') && auth()->user()->can('employees.salary.view'))
-                    <form method="POST" action="{{ route('payroll.runs.transition', [$run, 'approve']) }}">@csrf<button class="rounded-lg border px-3 py-2 text-sm">Approve</button></form>
-                @elseif ($run->status === 'approved' && auth()->user()->can('payroll.finalize') && auth()->user()->can('employees.salary.view'))
-                    <form method="POST" action="{{ route('payroll.runs.transition', [$run, 'finalize']) }}" data-confirm="Finalize this payroll? Totals are locked after this and corrections need separate adjustments.">@csrf<button class="rounded-lg border px-3 py-2 text-sm">Finalize</button></form>
-                @elseif ($run->status === 'finalized' && auth()->user()->can('payroll.mark-paid') && auth()->user()->can('employees.salary.view'))
+                @php($me = auth()->user())
+                @php($canSee = $me->can('employees.salary.view'))
+                @php($stepNote = fn (string $text) => '<p class="max-w-xs text-xs text-slate-600">'.e($text).'</p>')
+                @if ($run->status === 'draft' && $canSee && $me->can('payroll.review'))
+                    @if ((int) $run->created_by === (int) $me->id)
+                        {!! $stepNote('Next step: another user with review rights marks this payroll as reviewed. The person who created a payroll cannot review it.') !!}
+                    @elseif ((int) $run->items_count === 0)
+                        {!! $stepNote('Add employees before this payroll can be reviewed.') !!}
+                    @else
+                        <form method="POST" action="{{ route('payroll.runs.transition', [$run, 'review']) }}">@csrf<button class="rounded-lg border px-3 py-2 text-sm">Mark as reviewed</button></form>
+                    @endif
+                @elseif ($run->status === 'reviewed' && $canSee && $me->can('payroll.approve'))
+                    @if (in_array((int) $me->id, [(int) $run->created_by, (int) $run->reviewed_by], true))
+                        {!! $stepNote('Next step: approval by a different user from the one who created or reviewed this payroll.') !!}
+                    @else
+                        <form method="POST" action="{{ route('payroll.runs.transition', [$run, 'approve']) }}">@csrf<button class="rounded-lg border px-3 py-2 text-sm">Approve</button></form>
+                    @endif
+                @elseif ($run->status === 'approved' && $canSee && $me->can('payroll.finalize'))
+                    @if ((int) $run->approved_by === (int) $me->id)
+                        {!! $stepNote('Next step: finalization by a different user from the approver.') !!}
+                    @else
+                        <form method="POST" action="{{ route('payroll.runs.transition', [$run, 'finalize']) }}" data-confirm="Finalize this payroll? Totals are locked after this and corrections need separate adjustments.">@csrf<button class="rounded-lg border px-3 py-2 text-sm">Finalize</button></form>
+                    @endif
+                @elseif ($run->status === 'finalized' && $canSee && $me->can('payroll.mark-paid'))
                     <form method="POST" action="{{ route('payroll.runs.transition', [$run, 'paid']) }}" class="flex gap-2">@csrf
                         <input type="date" name="paid_on" required aria-label="Payment date" class="rounded-lg border-slate-300 text-sm">
                         <button class="rounded-lg border px-3 py-2 text-sm">Mark paid</button>
@@ -44,6 +61,11 @@
 
         @if (auth()->user()->can('payroll.create') && auth()->user()->can('employees.salary.view'))
             @if ($run->status === 'draft')
+                <form method="POST" action="{{ route('payroll.items.store-all', $run) }}" class="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-hazri-200 bg-hazri-50 p-4">
+                    @csrf
+                    <button class="rounded-lg bg-hazri-700 px-4 py-2 text-sm font-semibold text-white">Add all branch employees</button>
+                    <p class="text-sm text-slate-700">Adds every active employee of {{ $run->branch->name }} who has joined by the period end and has a salary record. People already in this payroll are skipped.</p>
+                </form>
                 <form method="POST" action="{{ route('payroll.items.store', $run) }}" class="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
                     @csrf
                     <label class="text-sm font-medium">Employee code
@@ -93,6 +115,9 @@
                             <div class="col-span-2 sm:col-span-4">Off days: {{ $summary['marked_off_days'] }} marked absent/off · {{ $summary['leave_days'] }} leave · {{ $summary['weekly_off_days'] }} weekly off · {{ $summary['unmarked_off_days'] }} no entry
                                 @if ($summary['pre_joining_days'] > 0) · {{ $summary['pre_joining_days'] }} day(s) before joining (deducted)@endif</div>
                             @if (($summary['unmarked_days'] ?? 0) > 0)<div><dt class="inline">Unmarked:</dt> <dd class="inline font-semibold">{{ $summary['unmarked_days'] }}</dd></div>@endif
+                            @if (($summary['future_days'] ?? 0) > 0)
+                                <div class="col-span-2 text-amber-800 sm:col-span-4">{{ $summary['future_days'] }} day(s) of this period have not happened yet and are not counted. Recalculate after the period ends.</div>
+                            @endif
                             @if ($summary['unreviewed_records'] > 0)
                                 <div class="col-span-2 text-amber-800 sm:col-span-4">{{ $summary['unreviewed_records'] }} attendance record(s) used here are not reviewed yet.</div>
                             @endif

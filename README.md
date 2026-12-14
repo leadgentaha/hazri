@@ -34,7 +34,9 @@ npm run build
 php artisan serve
 ```
 
-The admin command prompts for account details and a password; there is no public registration route. Never reuse development credentials in production.
+The admin command prompts for account details and a password; there is no public registration route.
+
+To try the app with fictional data, point a separate empty database at it (for example `DB_CONNECTION=sqlite DB_DATABASE=/path/to/demo.sqlite`), run `php artisan migrate` and `php artisan db:seed --class=DemoDataSeeder`. It creates `admin@demo.test` with the password from `DEMO_ADMIN_PASSWORD`, or prints a generated one. The seeder refuses to run in production or on a database that already has employees. Never reuse development credentials in production.
 
 Super administrators can create accounts, assign roles, and activate or deactivate access from User management. New accounts receive a password setup link; local mail is logged by Laravel, so inspect `storage/logs` during development. Configure and verify a mail provider before production.
 

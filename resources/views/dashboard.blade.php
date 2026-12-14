@@ -124,6 +124,38 @@
             </section>
         @endisset
 
+        @isset($leaveThisWeek)
+            <section class="grid gap-4 lg:grid-cols-2" aria-label="Time off">
+                <div class="rounded-xl border border-rule bg-white p-5">
+                    <h3 class="font-semibold">On leave in the next 7 days</h3>
+                    <ul class="mt-3 divide-y divide-slate-100">
+                        @forelse ($leaveThisWeek as $leave)
+                            @php($onLeaveToday = $leave->starts_on->lte(today()) && $leave->ends_on->gte(today()))
+                            <li class="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
+                                <span>{{ $leave->employee->full_name }} <span class="text-xs text-slate-500">{{ $leave->employee->employee_code }} · {{ $leave->employee->branch->name }}</span></span>
+                                <span class="text-slate-600">
+                                    @if ($onLeaveToday)<span class="mr-1 rounded bg-saffron-50 px-1.5 py-0.5 text-xs font-semibold text-saffron-800">Today</span>@endif
+                                    {{ $leave->leaveType->name }} · {{ $leave->starts_on->format('M j') }}@if (! $leave->starts_on->eq($leave->ends_on))–{{ $leave->ends_on->format('M j') }}@endif
+                                </span>
+                            </li>
+                        @empty
+                            <li class="py-2 text-sm text-slate-500">No approved leave in the next 7 days.</li>
+                        @endforelse
+                    </ul>
+                </div>
+                <div class="rounded-xl border border-rule bg-white p-5">
+                    <h3 class="font-semibold">Holidays in the next 30 days</h3>
+                    <ul class="mt-3 divide-y divide-slate-100">
+                        @forelse ($upcomingHolidays as $holiday)
+                            <li class="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{{ $holiday->name }} <span class="text-xs text-slate-500">{{ $holiday->branch->name }}</span></span><span class="text-slate-600">{{ $holiday->holiday_date->format('D, M j') }}</span></li>
+                        @empty
+                            <li class="py-2 text-sm text-slate-500">No holidays in the next 30 days.</li>
+                        @endforelse
+                    </ul>
+                </div>
+            </section>
+        @endisset
+
         @if (isset($pendingLeaves) || isset($pendingAdvances) || isset($payrollStatuses) || isset($candidateStatuses) || isset($pendingHiringBudgets))
             <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Pending workflows">
                 @isset($pendingLeaves)

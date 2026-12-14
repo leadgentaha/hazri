@@ -38,6 +38,8 @@ class PayrollCalculationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // The December 2026 scenario is calculated after the month has ended.
+        $this->travelTo(CarbonImmutable::parse('2027-01-05 10:00:00'));
         $this->seed(RolePermissionSeeder::class);
         $this->buildDecemberScenario();
     }
@@ -279,6 +281,84 @@ class PayrollCalculationTest extends TestCase
         $this->assertSame(0, $calculator->minutesLate('09:10:00', '09:00:00', 10));
         $this->assertSame(11, $calculator->minutesLate('09:11:00', '09:00:00', 10));
         $this->assertSame(0, $calculator->minutesLate(null, '09:00:00', 10));
+    }
+
+    public function test_add_all_branch_employees_skips_those_without_salary_or_not_yet_joined(): void
+    {
+        $department = Department::query()->firstOrFail();
+        $designation = Designation::query()->firstOrFail();
+        $make = fn (string $code, array $extra = []) => Employee::query()->create([
+            'employee_code' => $code, 'full_name' => $code.' Name', 'joining_date' => '2025-01-01',
+            'employment_type' => 'Full-time', 'status' => 'active', 'branch_id' => $this->branch->id,
+            'department_id' => $department->id, 'designation_id' => $designation->id, ...$extra,
+        ]);
+        $make('MAIN-002'); // no salary record: skipped
+        $joinsLater = $make('MAIN-003', ['joining_date' => '2027-02-01']);
+        EmployeeCompensationRecord::query()->create([
+            'employee_id' => $joinsLater->id, 'basic_salary' => '20000.00', 'currency_code' => 'PKR', 'allowances' => [],
+            'effective_from' => '2026-01-01', 'created_by' => $this->officer->id,
+        ]);
+        $make('MAIN-004', ['status' => 'inactive']);
+        $other = Branch::query()->create(['code' => 'SOUTH', 'name' => 'South Branch', 'is_active' => true]);
+        $make('SOUTH-001', ['branch_id' => $other->id, 'department_id' => Department::query()->create(['branch_id' => $other->id, 'name' => 'Sales', 'is_active' => true])->id]);
+
+        $this->actingAs($this->officer)->post(route('payroll.runs.store'), [
+            'branch_id' => $this->branch->id, 'period_starts_on' => '2026-12-01', 'period_ends_on' => '2026-12-31',
+        ])->assertRedirect(route('payroll.runs.show', PayrollRun::query()->firstOrFail()));
+        $run = PayrollRun::query()->firstOrFail();
+
+        $this->actingAs($this->officer)->post(route('payroll.items.store-all', $run))
+            ->assertSessionHas('status', 'Added 1 employee(s). Use Calculate all employees to fill their salary lines. Skipped (no salary record for the period): MAIN-002.');
+        $this->assertSame([$this->employee->id], $run->items()->pluck('employee_id')->all());
+        $this->assertSame('PKR', $run->items()->value('currency_code'));
+
+        // Running it again adds nobody twice.
+        $this->actingAs($this->officer)->post(route('payroll.items.store-all', $run));
+        $this->assertSame(1, $run->items()->count());
+
+        // The creator is told another user must review, instead of getting a review button.
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', $run))
+            ->assertOk()->assertSee('The person who created a payroll cannot review it.')->assertDontSee('Mark as reviewed');
+    }
+
+    public function test_dashboard_lists_leave_this_week_and_upcoming_holidays_for_visible_branches(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-12 09:00:00'));
+        $manager = User::factory()->create();
+        $manager->assignRole('branch-manager');
+        $manager->branches()->attach($this->branch);
+        $other = Branch::query()->create(['code' => 'SOUTH', 'name' => 'South Branch', 'is_active' => true]);
+        BranchHoliday::query()->create(['branch_id' => $other->id, 'holiday_date' => '2026-12-20', 'name' => 'South only day', 'category' => 'public', 'is_active' => true]);
+        BranchHoliday::query()->create(['branch_id' => $this->branch->id, 'holiday_date' => '2026-12-19', 'name' => 'Weekly off entry', 'category' => 'weekly_off', 'is_active' => true]);
+
+        $this->actingAs($manager)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('On leave in the next 7 days')
+            ->assertSeeInOrder(['Main Employee', 'Casual leave · Dec 14–Dec 15'])
+            ->assertSee('Quaid Day')
+            ->assertDontSee('South only day')
+            ->assertDontSee('Weekly off entry');
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-01 09:00:00'));
+        $this->actingAs($manager)->get(route('dashboard'))
+            ->assertOk()->assertSee('No approved leave in the next 7 days.');
+    }
+
+    public function test_days_that_have_not_happened_yet_are_not_off_days(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-16 10:00:00'));
+        $policy = BranchPayrollPolicy::forBranch($this->branch->id);
+        $outcome = app(AttendancePayrollCalculator::class)->attendanceOutcome(
+            $this->employee, CarbonImmutable::parse('2026-12-01'), CarbonImmutable::parse('2026-12-31'), $policy,
+        );
+
+        // Up to 16 Dec: no entry on 3, 6, 13 and leave 14-15 = 5 off days.
+        // 17-31 Dec already have entries in the scenario except 20, 27 (future, no entry) and 25 (holiday).
+        $this->assertSame(2, $outcome['future_days']);
+        $this->assertSame(1, $outcome['holiday_days']);
+        $this->assertSame(6, $outcome['off_days']);
+        $this->assertNotContains('2026-12-20', $outcome['off_dates']);
+        $this->assertNotContains('2026-12-27', $outcome['off_dates']);
     }
 
     public function test_monthly_attendance_report_shows_off_day_and_late_counts(): void

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AttendanceRecord;
 use App\Models\Branch;
+use App\Models\BranchHoliday;
 use App\Models\Candidate;
 use App\Models\Employee;
 use App\Models\EmployeeAdvance;
@@ -40,8 +41,16 @@ class DashboardController extends Controller
                 ->visibleTo($user)
                 ->whereNull('employees.archived_at')
                 ->leftJoin('departments', 'departments.id', '=', 'employees.department_id')
-                ->selectRaw("COALESCE(departments.name, 'Unassigned') as label, COUNT(employees.id) as total")
-                ->groupBy('departments.id', 'departments.name')->orderBy('label')->get();
+                ->leftJoin('branches as department_branches', 'department_branches.id', '=', 'departments.branch_id')
+                ->selectRaw('departments.name as department_name, department_branches.name as branch_name, COUNT(employees.id) as total')
+                ->groupBy('departments.id', 'departments.name', 'department_branches.name')
+                ->get()
+                ->map(function ($row) {
+                    $row->label = $row->department_name === null ? 'Unassigned' : $row->branch_name.' · '.$row->department_name;
+
+                    return $row;
+                })
+                ->sortBy('label')->values();
         }
 
         if ($user->can('attendance.view')) {
@@ -55,13 +64,28 @@ class DashboardController extends Controller
                     'attendance_records.workflow_state',
                     DB::raw('COUNT(attendance_records.id) as total')
                 )
-                ->groupBy('attendance_status_options.id', 'attendance_status_options.label', 'attendance_records.workflow_state')
+                ->groupBy('attendance_status_options.label', 'attendance_records.workflow_state')
                 ->orderBy('attendance_status_options.label')->orderBy('attendance_records.workflow_state')->get();
         }
 
         if ($user->can('leaves.view')) {
             $data['pendingLeaves'] = EmployeeLeaveRequest::query()->whereIn('branch_id', $branchIds)
                 ->where('status', 'pending')->count();
+            $weekEnd = today()->addDays(6);
+            $data['leaveThisWeek'] = EmployeeLeaveRequest::query()->whereIn('branch_id', $branchIds)
+                ->where('status', 'approved')
+                ->whereDate('starts_on', '<=', $weekEnd->toDateString())
+                ->whereDate('ends_on', '>=', today()->toDateString())
+                ->whereHas('employee', fn ($query) => $query->visibleTo($user))
+                ->with(['employee:id,employee_code,full_name,branch_id', 'employee.branch:id,name', 'leaveType:id,name'])
+                ->orderBy('starts_on')->limit(20)->get();
+            $data['upcomingHolidays'] = BranchHoliday::query()->whereIn('branch_id', $branchIds)
+                ->where('is_active', true)
+                ->where('category', '!=', 'weekly_off')
+                ->whereDate('holiday_date', '>=', today()->toDateString())
+                ->whereDate('holiday_date', '<=', today()->addDays(30)->toDateString())
+                ->with('branch:id,name')
+                ->orderBy('holiday_date')->limit(8)->get();
         }
 
         if ($user->can('advances.view')) {

@@ -6,7 +6,7 @@
 @section('content')
     <div class="space-y-8">
         <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            Leave balances/accrual, eligibility caps, and payroll deductions are not calculated. Configure and confirm policy rules before relying on these records for balances or payroll.
+            Approved leave, holidays and weekly offs feed payroll Calculate, and advance deductions are chosen in each draft payroll. Leave balances/accrual and advance eligibility caps are not calculated until those policies are confirmed.
         </p>
 
         @can('leaves.view')
@@ -135,7 +135,7 @@
 
             <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                 <h2 class="text-lg font-semibold">Branch holidays and weekly offs</h2>
-                <p class="mt-1 text-sm text-slate-600">Calendar records do not automatically change attendance or payroll.</p>
+                <p class="mt-1 text-sm text-slate-600">Public and organization holidays are paid days in payroll Calculate; weekly-off entries count as off days. Attendance entries are not changed.</p>
                 @can('leaves.update')
                     <form method="POST" action="{{ route('people-operations.holidays.store') }}" class="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-4">
                         @csrf
@@ -173,7 +173,7 @@
         @can('advances.view')
             <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                 <h2 class="text-lg font-semibold">Salary advances</h2>
-                <p class="mt-1 text-sm text-slate-600">No eligibility cap, salary basis, or payroll deduction is assumed. Repayments are recorded explicitly.</p>
+                <p class="mt-1 text-sm text-slate-600">No eligibility cap is applied. Disbursed advances appear in draft payrolls, where you choose how much to deduct; the repayment is recorded when the payroll is finalized. Repayments can also be recorded here.</p>
                 @can('advances.create')
                     <form method="POST" action="{{ route('people-operations.advances.store') }}" class="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 md:grid-cols-2">
                         @csrf

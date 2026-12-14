@@ -202,6 +202,47 @@ class ManualAttendanceWorkflowTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_bulk_submit_and_review_cover_only_the_shown_day_and_visible_branches(): void
+    {
+        $north = $this->createOrganization('NORTH');
+        $south = $this->createOrganization('SOUTH');
+        $operator = $this->userWithRole('attendance-operator', $north['branch']);
+        $manager = $this->userWithRole('branch-manager', $north['branch']);
+        $shift = $this->createShift($north);
+        $this->assign($north['employee'], $shift);
+        $this->createStatus($north['branch'], 'PRESENT', 'Present');
+        $southShift = $this->createShift($south);
+        $this->assign($south['employee'], $southShift);
+        $this->createStatus($south['branch'], 'PRESENT', 'Present');
+
+        foreach (['2026-12-07', '2026-12-08'] as $day) {
+            $this->actingAs($operator)->post(route('attendance.present.store'), ['work_date' => $day, 'entries' => [$north['employee']->id.':'.$shift->id]]);
+        }
+        $southRecord = AttendanceRecord::query()->create([
+            'employee_id' => $south['employee']->id, 'shift_id' => $southShift->id,
+            'status_option_id' => AttendanceStatusOption::query()->where('branch_id', $south['branch']->id)->value('id'),
+            'work_date' => '2026-12-07', 'workflow_state' => 'entered',
+        ]);
+
+        $this->actingAs($operator)->get(route('attendance.index', ['date' => '2026-12-07']))
+            ->assertOk()->assertSee('Submit all 1 entered');
+        $this->actingAs($operator)->post(route('attendance.bulk', 'review'), ['date' => '2026-12-07'])->assertForbidden();
+        $this->actingAs($operator)->post(route('attendance.bulk', 'submit'), ['date' => '2026-12-07'])
+            ->assertSessionHas('status', 'Submitted 1 record(s) for review.');
+
+        $this->actingAs($manager)->get(route('attendance.index', ['date' => '2026-12-07']))
+            ->assertOk()->assertSee('Mark all 1 submitted as reviewed');
+        $this->actingAs($manager)->post(route('attendance.bulk', 'review'), ['date' => '2026-12-07'])
+            ->assertSessionHas('status', 'Marked 1 record(s) as reviewed.');
+
+        $states = AttendanceRecord::query()->where('employee_id', $north['employee']->id)->orderBy('work_date')->pluck('workflow_state')->all();
+        $this->assertSame(['reviewed', 'entered'], $states);
+        $this->assertSame('entered', $southRecord->fresh()->workflow_state);
+        $this->assertDatabaseHas('attendance_record_versions', ['action' => 'reviewed']);
+        $this->assertDatabaseHas('audit_logs', ['event' => 'attendance.reviewed', 'actor_id' => $manager->id]);
+        $this->actingAs($manager)->post(route('attendance.bulk', 'review'), ['date' => '2026-12-07', 'branch_id' => $south['branch']->id])->assertNotFound();
+    }
+
     public function test_shift_configuration_has_no_default_statuses_and_rejects_overlapping_assignments(): void
     {
         $organization = $this->createOrganization('NORTH');

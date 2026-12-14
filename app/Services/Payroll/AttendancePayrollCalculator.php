@@ -133,11 +133,14 @@ class AttendancePayrollCalculator
      * attendance record whose status is not an off status. Every other day,
      * except a paid branch holiday, is an off day: an off/absent status, approved
      * leave, a weekly-off entry or, when auto-absent is on, no entry at all.
+     * Days after today with no entry have not happened yet: they are counted
+     * as future days, never as off days, so a mid-month calculation does not
+     * deduct the rest of the month.
      *
      * @return array{days_in_period: int, worked_days: int, off_days: int, marked_off_days: int,
      *     leave_days: int, weekly_off_days: int, unmarked_off_days: int, unmarked_days: int,
      *     holiday_days: int, pre_joining_days: int, late_count: int, late_minutes: int,
-     *     unreviewed_records: int, off_dates: list<string>, late_dates: list<string>}
+     *     unreviewed_records: int, future_days: int, off_dates: list<string>, late_dates: list<string>}
      */
     public function attendanceOutcome(Employee $employee, CarbonImmutable $start, CarbonImmutable $end, BranchPayrollPolicy $policy): array
     {
@@ -175,12 +178,13 @@ class AttendancePayrollCalculator
 
         $joinedOn = $employee->joining_date ? CarbonImmutable::parse($employee->joining_date->toDateString()) : null;
         $offCodes = $policy->offStatusCodes();
+        $today = CarbonImmutable::today();
 
         $result = [
             'days_in_period' => 0, 'worked_days' => 0, 'off_days' => 0, 'marked_off_days' => 0,
             'leave_days' => 0, 'weekly_off_days' => 0, 'unmarked_off_days' => 0, 'unmarked_days' => 0,
             'holiday_days' => 0, 'pre_joining_days' => 0, 'late_count' => 0, 'late_minutes' => 0,
-            'unreviewed_records' => 0, 'off_dates' => [], 'late_dates' => [],
+            'unreviewed_records' => 0, 'future_days' => 0, 'off_dates' => [], 'late_dates' => [],
         ];
 
         for ($day = $start; $day->lte($end); $day = $day->addDay()) {
@@ -200,6 +204,11 @@ class AttendancePayrollCalculator
             }
 
             $dayRecords = $records->get($date, collect());
+            if ($dayRecords->isEmpty() && $day->gt($today)) {
+                $result['future_days']++;
+
+                continue;
+            }
             $result['unreviewed_records'] += $dayRecords->where('workflow_state', '!=', 'reviewed')->count();
             $worked = $dayRecords->first(
                 fn ($record) => ! in_array(strtolower((string) $record->statusOption?->code), $offCodes, true)

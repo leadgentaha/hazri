@@ -44,12 +44,9 @@ class AttendanceController extends Controller
         $this->authorizeSelectedShift($request->user(), $filters['shift_id'] ?? null);
         $this->authorizeSelectedDepartment($request->user(), $filters['department_id'] ?? null);
 
-        $recordQuery = $this->visibleRecords($request->user())
-            ->whereDate('work_date', $date)
-            ->when($filters['branch_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('branch_id', $id)))
-            ->when($filters['department_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('department_id', $id)))
-            ->when($filters['employee_id'] ?? null, fn (Builder $query, int $id) => $query->where('employee_id', $id))
-            ->when($filters['shift_id'] ?? null, fn (Builder $query, int $id) => $query->where('shift_id', $id))
+        $dayRecords = $this->dayRecords($request->user(), $filters, $date);
+        $stateCounts = (clone $dayRecords)->selectRaw('workflow_state, COUNT(*) as total')->groupBy('workflow_state')->pluck('total', 'workflow_state');
+        $recordQuery = $dayRecords
             ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'shift:id,code,name', 'statusOption:id,branch_id,code,label', 'reviewedBy:id,name'])
             ->orderBy('shift_id')
             ->orderBy('employee_id')
@@ -91,11 +88,66 @@ class AttendanceController extends Controller
             'records' => $recordQuery,
             'unmarkedAssignments' => $unmarkedAssignments,
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
-            'departments' => Department::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
-            'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
+            'departments' => Department::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
+            'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
             'statusOptions' => AttendanceStatusOption::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('label')->get(),
             'canCreate' => $request->user()->can('attendance.create'),
+            'enteredCount' => (int) ($stateCounts['entered'] ?? 0),
+            'submittedCount' => (int) ($stateCounts['submitted'] ?? 0),
         ]);
+    }
+
+    /**
+     * Submits every entered record, or marks every submitted record reviewed,
+     * for one work date within the filters shown on the daily screen. Each
+     * record gets its own version entry and audit event, as when done singly.
+     */
+    public function bulkTransition(Request $request, string $action): RedirectResponse
+    {
+        abort_unless(in_array($action, ['submit', 'review'], true), 404);
+        abort_unless($request->user()->can($action === 'submit' ? 'attendance.submit' : 'attendance.review'), 403);
+        $filters = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'branch_id' => ['nullable', 'integer'],
+            'department_id' => ['nullable', 'integer'],
+            'employee_id' => ['nullable', 'integer'],
+            'shift_id' => ['nullable', 'integer'],
+        ]);
+        $this->authorizeSelectedBranch($request->user(), $filters['branch_id'] ?? null);
+        $this->authorizeSelectedShift($request->user(), $filters['shift_id'] ?? null);
+        $this->authorizeSelectedDepartment($request->user(), $filters['department_id'] ?? null);
+        [$from, $to, $event] = $action === 'submit' ? ['entered', 'submitted', 'attendance.submitted'] : ['submitted', 'reviewed', 'attendance.reviewed'];
+
+        $count = DB::transaction(function () use ($request, $filters, $from, $to, $event): int {
+            $records = $this->dayRecords($request->user(), $filters, $filters['date'])
+                ->where('workflow_state', $from)->lockForUpdate()->get();
+            foreach ($records as $record) {
+                $this->appendVersion($record, $to, $request->user()->id);
+                $record->update($to === 'submitted'
+                    ? ['workflow_state' => 'submitted', 'submitted_at' => now()]
+                    : ['workflow_state' => 'reviewed', 'reviewed_by' => $request->user()->id, 'reviewed_at' => now()]);
+                $this->recordAudit($request, $event, $record, ['bulk' => true]);
+            }
+
+            return $records->count();
+        });
+
+        $message = $action === 'submit' ? "Submitted {$count} record(s) for review." : "Marked {$count} record(s) as reviewed.";
+
+        return redirect()->route('attendance.index', array_filter($filters, fn ($value) => $value !== null))->with('status', $message);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function dayRecords(User $user, array $filters, string $date): Builder
+    {
+        return $this->visibleRecords($user)
+            ->whereDate('work_date', $date)
+            ->when($filters['branch_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('branch_id', $id)))
+            ->when($filters['department_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('department_id', $id)))
+            ->when($filters['employee_id'] ?? null, fn (Builder $query, int $id) => $query->where('employee_id', $id))
+            ->when($filters['shift_id'] ?? null, fn (Builder $query, int $id) => $query->where('shift_id', $id));
     }
 
     public function store(StoreAttendanceRecordRequest $request): RedirectResponse
@@ -379,7 +431,7 @@ class AttendanceController extends Controller
                 ->paginate(50)
                 ->withQueryString(),
             'branches' => Branch::query()->whereIn('id', $this->visibleBranchIds($request->user()))->where('is_active', true)->orderBy('name')->get(),
-            'departments' => Department::query()->whereIn('branch_id', $this->visibleBranchIds($request->user()))->orderBy('name')->get(),
+            'departments' => Department::query()->whereIn('branch_id', $this->visibleBranchIds($request->user()))->with('branch:id,name')->orderBy('name')->get(),
             'filters' => $filters,
         ]);
     }

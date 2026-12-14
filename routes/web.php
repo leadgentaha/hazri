@@ -104,6 +104,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/runs/{run}', [PayrollController::class, 'show'])->middleware('can:payroll.view')->name('runs.show');
         Route::post('/runs', [PayrollController::class, 'storeRun'])->middleware('can:payroll.create')->name('runs.store');
         Route::post('/runs/{run}/items', [PayrollController::class, 'storeItem'])->middleware('can:payroll.create')->name('items.store');
+        Route::post('/runs/{run}/items/all', [PayrollController::class, 'storeAllItems'])->middleware('can:payroll.create')->name('items.store-all');
         Route::post('/runs/{run}/items/{item}/components', [PayrollController::class, 'storeComponent'])->middleware('can:payroll.create')->name('components.store');
         Route::delete('/runs/{run}/items/{item}/components/{component}', [PayrollController::class, 'deleteComponent'])->middleware('can:payroll.create')->name('components.destroy');
         Route::post('/runs/{run}/items/{item}/adjustments', [PayrollController::class, 'storeAdjustment'])->middleware('can:payroll.create')->name('adjustments.store');
@@ -165,6 +166,9 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::post('/mark-present', [AttendanceController::class, 'storePresent'])
             ->middleware('can:attendance.create')
             ->name('present.store');
+        Route::post('/bulk/{action}', [AttendanceController::class, 'bulkTransition'])
+            ->whereIn('action', ['submit', 'review'])
+            ->name('bulk');
         Route::get('/{record}', [AttendanceController::class, 'show'])
             ->middleware('can:attendance.view')
             ->name('show');

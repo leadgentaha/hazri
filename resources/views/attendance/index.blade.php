@@ -21,14 +21,24 @@
     <form method="GET" action="{{ route('attendance.index') }}" class="mb-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-6">
         <label class="text-sm font-medium text-slate-700">Work date<input type="date" name="date" value="{{ $date }}" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
         <label class="text-sm font-medium text-slate-700">Branch<select name="branch_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All assigned branches</option>@foreach ($branches as $branch)<option value="{{ $branch->id }}" @selected(($filters['branch_id'] ?? '') == $branch->id)>{{ $branch->name }}</option>@endforeach</select></label>
-        <label class="text-sm font-medium text-slate-700">Department<select name="department_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All departments</option>@foreach ($departments as $department)<option value="{{ $department->id }}" @selected(($filters['department_id'] ?? '') == $department->id)>{{ $department->name }}</option>@endforeach</select></label>
-        <label class="text-sm font-medium text-slate-700">Shift<select name="shift_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All shifts</option>@foreach ($shifts as $shift)<option value="{{ $shift->id }}" @selected(($filters['shift_id'] ?? '') == $shift->id)>{{ $shift->code }} · {{ $shift->name }}</option>@endforeach</select></label>
+        <label class="text-sm font-medium text-slate-700">Department<select name="department_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All departments</option>@foreach ($departments as $department)<option value="{{ $department->id }}" @selected(($filters['department_id'] ?? '') == $department->id)>{{ $department->branch->name }} · {{ $department->name }}</option>@endforeach</select></label>
+        <label class="text-sm font-medium text-slate-700">Shift<select name="shift_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All shifts</option>@foreach ($shifts as $shift)<option value="{{ $shift->id }}" @selected(($filters['shift_id'] ?? '') == $shift->id)>{{ $shift->branch->name }} · {{ $shift->code }} · {{ $shift->name }}</option>@endforeach</select></label>
         <label class="text-sm font-medium text-slate-700">Employee record ID<input name="employee_id" type="number" min="1" value="{{ $filters['employee_id'] ?? '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
         <div class="flex items-end"><button class="w-full rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Filter</button></div>
     </form>
 
     <section class="mb-7 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <h2 class="border-b border-slate-100 px-5 py-4 font-semibold">Attendance records · {{ \Illuminate\Support\Carbon::parse($date)->format('M j, Y') }}</h2>
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+            <h2 class="font-semibold">Attendance records · {{ \Illuminate\Support\Carbon::parse($date)->format('M j, Y') }}</h2>
+            <div class="flex flex-wrap gap-2">
+                @if ($enteredCount > 0 && auth()->user()->can('attendance.submit'))
+                    <form method="POST" action="{{ route('attendance.bulk', 'submit') }}" data-confirm="Submit all {{ $enteredCount }} entered record(s) shown for review?">@csrf<input type="hidden" name="date" value="{{ $date }}">@foreach (['branch_id', 'department_id', 'employee_id', 'shift_id'] as $key)@if (! empty($filters[$key]))<input type="hidden" name="{{ $key }}" value="{{ $filters[$key] }}">@endif @endforeach<button class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium">Submit all {{ $enteredCount }} entered</button></form>
+                @endif
+                @if ($submittedCount > 0 && auth()->user()->can('attendance.review'))
+                    <form method="POST" action="{{ route('attendance.bulk', 'review') }}" data-confirm="Mark all {{ $submittedCount }} submitted record(s) shown as reviewed? Check them first; reviewed records need a reopen to change.">@csrf<input type="hidden" name="date" value="{{ $date }}">@foreach (['branch_id', 'department_id', 'employee_id', 'shift_id'] as $key)@if (! empty($filters[$key]))<input type="hidden" name="{{ $key }}" value="{{ $filters[$key] }}">@endif @endforeach<button class="rounded-lg bg-hazri-700 px-3 py-2 text-sm font-semibold text-white">Mark all {{ $submittedCount }} submitted as reviewed</button></form>
+                @endif
+            </div>
+        </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
                 <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th class="px-5 py-3">Employee</th><th class="px-5 py-3">Branch</th><th class="px-5 py-3">Shift</th><th class="px-5 py-3">Manual status</th><th class="px-5 py-3">Times</th><th class="px-5 py-3">Workflow</th><th class="px-5 py-3">Record</th></tr></thead>
@@ -100,7 +110,7 @@
                                 <input type="hidden" name="shift_id" value="{{ $assignment->shift_id }}">
                                 <input type="hidden" name="work_date" value="{{ $date }}">
                                 <label class="text-sm font-medium text-slate-700">Attendance status
-                                    <select name="status_option_id" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">@foreach ($branchStatuses as $option)<option value="{{ $option->id }}">{{ $option->label }}</option>@endforeach</select>
+                                    <select name="status_option_id" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">@foreach ($branchStatuses as $option)<option value="{{ $option->id }}" @selected(strtolower($option->code) === 'present')>{{ $option->label }}</option>@endforeach</select>
                                 </label>
                                 <label class="text-sm font-medium text-slate-700">Check-in <span class="font-normal text-slate-500">(optional)</span><input name="check_in" type="time" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
                                 <label class="text-sm font-medium text-slate-700">Check-out <span class="font-normal text-slate-500">(optional)</span><input name="check_out" type="time" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>

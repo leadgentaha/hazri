@@ -230,6 +230,26 @@
 - The print view includes the same table above the record list. CSV export is unchanged.
 - Test: `test_monthly_attendance_report_shows_off_day_and_late_counts` in `PayrollCalculationTest` (also checks branch isolation and the late toggle). Full suite: 86 passed, 713 assertions, on PHP 8.6 locally. Pint now passes (formatted `PayrollController.php`).
 
+## 2026-12-14 — Full app test on demo data, fixes and three time-saving features
+
+Tested every page and the main workflows (mark all present, leave and advance approvals, payroll create/add/calculate/approval steps, dashboard) in a browser against a separate SQLite demo database; the local MySQL data was not touched.
+
+Bugs fixed:
+- **Payroll deducted days that had not happened yet.** Calculating a period before it ended counted every remaining day with no entry as an off day (a mid-December demo calculation deducted 15 days). Future days without an entry are now `future_days`, never off days; payroll and the monthly report say how many days are still to come. Existing payroll tests now run on 2027-01-05 so they no longer depend on the real date.
+- Payroll step buttons: the creator of a run saw "Submit for review" and got a bare 403 (the four-eyes rule). The page now explains who must take the next step and only shows the button to an eligible user; the button reads "Mark as reviewed".
+- Creating a payroll draft now opens the new run instead of returning to the list.
+- Departments and shifts with the same name in different branches were indistinguishable in attendance filters and on the dashboard; they now show "Branch · Name". Today's attendance on the dashboard groups by status name instead of listing "Present" once per branch.
+- On the daily attendance form each employee's status now defaults to the branch's `present` status instead of the first alphabetical option ("Absent").
+- People operations copy said holidays, leave and advances do not affect payroll; it now describes how they feed payroll Calculate.
+
+New features:
+- **Add all branch employees** to a draft payroll (`payroll.items.store-all`): adds active employees who joined by the period end and have a salary record, uses the salary record's currency, skips people already in the run and names anyone skipped for lacking a salary record. Audit event `payroll.employees_bulk_added`.
+- **Bulk attendance workflow** on the daily screen (`attendance.bulk` submit/review): "Submit all N entered" and "Mark all N submitted as reviewed" for the date and filters shown. Each record gets its own version entry and audit event, as when done singly.
+- **Dashboard time-off card:** approved leave in the next 7 days (marked "Today" when current) and paid holidays in the next 30 days, scoped to the viewer's branches.
+- `database/seeders/DemoDataSeeder.php`: fictional demo data for local testing (2 branches, 12 employees, this month's attendance, pending leave/advances, candidates). Refuses to run in production or on a database that already has employees.
+
+Tests: 90 passed (747 assertions); Pint passes.
+
 ## Current work
 
 - Phase 3 organization and employee workflows are complete, including effective-dated salary/bank history, private photos/documents, employment/offboarding history, branch-scoped CSV import/export and permission-aware print views.

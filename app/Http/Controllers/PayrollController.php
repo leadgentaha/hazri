@@ -86,7 +86,7 @@ class PayrollController extends Controller
             'period_ends_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:period_starts_on'],
         ]);
         $this->authorizeBranch($request, (int) $data['branch_id']);
-        DB::transaction(function () use ($data, $request): void {
+        $run = DB::transaction(function () use ($data, $request): PayrollRun {
             Branch::query()->lockForUpdate()->findOrFail($data['branch_id']);
             if (PayrollRun::query()->where('branch_id', $data['branch_id'])
                 ->whereDate('period_starts_on', $data['period_starts_on'])
@@ -100,9 +100,11 @@ class PayrollController extends Controller
                 'created_by' => $request->user()->id,
             ]);
             $this->recordEvent($request, $run, 'created');
+
+            return $run;
         });
 
-        return back()->with('status', 'Draft payroll run created. Add employees, then use Calculate to apply the branch attendance rules or enter lines manually.');
+        return redirect()->route('payroll.runs.show', $run)->with('status', 'Draft payroll run created. Add employees, then use Calculate to apply the branch attendance rules or enter lines manually.');
     }
 
     public function storeItem(Request $request, PayrollRun $run): RedirectResponse
@@ -124,53 +126,112 @@ class PayrollController extends Controller
                     'employee_code' => 'This employee is already included in the payroll period.',
                 ]);
             }
-            $compensation = EmployeeCompensationRecord::query()
-                ->where('employee_id', $employee->id)
-                ->whereDate('effective_from', '<=', $run->period_ends_on)
-                ->where(fn ($query) => $query->whereNull('effective_until')
-                    ->orWhereDate('effective_until', '>=', $run->period_ends_on))
-                ->orderByDesc('effective_from')->first();
+            $compensation = $this->compensationFor($employee, $run);
             if ($compensation && strtoupper($data['currency_code']) !== $compensation->currency_code) {
                 throw ValidationException::withMessages([
                     'currency_code' => 'The payroll item currency must match the employee salary record currency.',
                 ]);
             }
-            $attendance = $employee->attendanceRecords()
-                ->with('statusOption:id,code,label')
-                ->whereDate('work_date', '>=', $run->period_starts_on->toDateString())
-                ->whereDate('work_date', '<=', $run->period_ends_on->toDateString())
-                ->where('workflow_state', 'reviewed')
-                ->orderBy('work_date')->get()
-                ->map(fn ($record) => [
-                    'work_date' => $record->work_date->toDateString(),
-                    'status' => $record->statusOption?->code,
-                    'check_in' => $record->check_in,
-                    'check_out' => $record->check_out,
-                    'reviewed_at' => $record->reviewed_at?->toIso8601String(),
-                ])->all();
-
-            PayrollItem::query()->create([
-                'payroll_run_id' => $run->id,
-                'employee_id' => $employee->id,
-                'currency_code' => strtoupper($data['currency_code']),
-                'employee_snapshot' => [
-                    'employee_code' => $employee->employee_code,
-                    'full_name' => $employee->full_name,
-                    'branch_name' => $run->branch()->value('name'),
-                ],
-                'salary_snapshot' => $compensation ? [
-                    'basic_salary' => $compensation->basic_salary,
-                    'currency_code' => $compensation->currency_code,
-                    'allowances' => $compensation->allowances,
-                    'effective_from' => $compensation->effective_from->toDateString(),
-                    'effective_until' => $compensation->effective_until?->toDateString(),
-                ] : null,
-                'attendance_snapshot' => $attendance,
-            ]);
+            $this->createItem($run, $employee, $compensation, strtoupper($data['currency_code']));
             $this->recordEvent($request, $run, 'employee_added', 'employee_id='.$employee->id);
         });
 
         return back()->with('status', 'Employee added with salary and reviewed-attendance snapshots. Enter each earning and deduction manually.');
+    }
+
+    /**
+     * Adds every employee of the run's branch who is active, has joined by
+     * the period end, has a salary record and is not yet in the run. Employees
+     * without a salary record are skipped and named in the message.
+     */
+    public function storeAllItems(Request $request, PayrollRun $run): RedirectResponse
+    {
+        $this->authorizePayrollManagement($request);
+        $run = $this->visibleRun($request, $run);
+
+        [$added, $skipped] = DB::transaction(function () use ($request, $run): array {
+            $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
+            abort_unless($run->status === 'draft', 409);
+            $employees = Employee::query()->visibleTo($request->user())
+                ->where('employees.branch_id', $run->branch_id)
+                ->where('employees.status', 'active')
+                ->whereNull('employees.archived_at')
+                ->where(fn ($query) => $query->whereNull('employees.joining_date')
+                    ->orWhereDate('employees.joining_date', '<=', $run->period_ends_on->toDateString()))
+                ->whereNotIn('employees.id', $run->items()->select('employee_id'))
+                ->orderBy('employees.employee_code')
+                ->get();
+            $added = 0;
+            $skipped = [];
+            foreach ($employees as $employee) {
+                $compensation = $this->compensationFor($employee, $run);
+                if (! $compensation) {
+                    $skipped[] = $employee->employee_code;
+
+                    continue;
+                }
+                $this->createItem($run, $employee, $compensation, $compensation->currency_code);
+                $added++;
+            }
+            if ($added > 0) {
+                $this->recordEvent($request, $run, 'employees_bulk_added', 'count='.$added);
+            }
+
+            return [$added, $skipped];
+        });
+
+        $message = $added === 0 ? 'No employees were added.' : "Added {$added} employee(s). Use Calculate all employees to fill their salary lines.";
+        if ($skipped !== []) {
+            $message .= ' Skipped (no salary record for the period): '.implode(', ', $skipped).'.';
+        }
+
+        return back()->with('status', $message);
+    }
+
+    private function compensationFor(Employee $employee, PayrollRun $run): ?EmployeeCompensationRecord
+    {
+        return EmployeeCompensationRecord::query()
+            ->where('employee_id', $employee->id)
+            ->whereDate('effective_from', '<=', $run->period_ends_on)
+            ->where(fn ($query) => $query->whereNull('effective_until')
+                ->orWhereDate('effective_until', '>=', $run->period_ends_on))
+            ->orderByDesc('effective_from')->first();
+    }
+
+    private function createItem(PayrollRun $run, Employee $employee, ?EmployeeCompensationRecord $compensation, string $currency): PayrollItem
+    {
+        $attendance = $employee->attendanceRecords()
+            ->with('statusOption:id,code,label')
+            ->whereDate('work_date', '>=', $run->period_starts_on->toDateString())
+            ->whereDate('work_date', '<=', $run->period_ends_on->toDateString())
+            ->where('workflow_state', 'reviewed')
+            ->orderBy('work_date')->get()
+            ->map(fn ($record) => [
+                'work_date' => $record->work_date->toDateString(),
+                'status' => $record->statusOption?->code,
+                'check_in' => $record->check_in,
+                'check_out' => $record->check_out,
+                'reviewed_at' => $record->reviewed_at?->toIso8601String(),
+            ])->all();
+
+        return PayrollItem::query()->create([
+            'payroll_run_id' => $run->id,
+            'employee_id' => $employee->id,
+            'currency_code' => $currency,
+            'employee_snapshot' => [
+                'employee_code' => $employee->employee_code,
+                'full_name' => $employee->full_name,
+                'branch_name' => $run->branch()->value('name'),
+            ],
+            'salary_snapshot' => $compensation ? [
+                'basic_salary' => $compensation->basic_salary,
+                'currency_code' => $compensation->currency_code,
+                'allowances' => $compensation->allowances,
+                'effective_from' => $compensation->effective_from->toDateString(),
+                'effective_until' => $compensation->effective_until?->toDateString(),
+            ] : null,
+            'attendance_snapshot' => $attendance,
+        ]);
     }
 
     public function storeComponent(Request $request, PayrollRun $run, PayrollItem $item): RedirectResponse

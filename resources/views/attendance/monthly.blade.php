@@ -8,7 +8,7 @@
     <form method="GET" action="{{ route('attendance.reports.monthly') }}" class="mb-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-5">
         <label class="text-sm font-medium">Month<input type="month" name="month" value="{{ $month }}" required class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
         <label class="text-sm font-medium">Branch<select name="branch_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All assigned branches</option>@foreach ($branches as $branch)<option value="{{ $branch->id }}" @selected(($filters['branch_id'] ?? '') == $branch->id)>{{ $branch->name }}</option>@endforeach</select></label>
-        <label class="text-sm font-medium">Department<select name="department_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All departments</option>@foreach ($departments as $department)<option value="{{ $department->id }}" @selected(($filters['department_id'] ?? '') == $department->id)>{{ $department->name }}</option>@endforeach</select></label>
+        <label class="text-sm font-medium">Department<select name="department_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5"><option value="">All departments</option>@foreach ($departments as $department)<option value="{{ $department->id }}" @selected(($filters['department_id'] ?? '') == $department->id)>{{ $department->branch->name }} · {{ $department->name }}</option>@endforeach</select></label>
         <label class="text-sm font-medium">Employee ID<input name="employee_id" type="number" min="1" value="{{ $filters['employee_id'] ?? '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
         <div class="flex items-end"><button class="w-full rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Run report</button></div>
     </form>
@@ -54,6 +54,7 @@
                                 @if ($o['pre_joining_days'] > 0)<div>{{ $o['pre_joining_days'] }} day(s) before joining</div>@endif
                                 @if ($o['holiday_days'] > 0)<div>{{ $o['holiday_days'] }} paid holiday(s)</div>@endif
                                 @if ($o['unmarked_days'] > 0)<div>{{ $o['unmarked_days'] }} day(s) with no entry (not counted)</div>@endif
+                                @if ($o['future_days'] > 0)<div>{{ $o['future_days'] }} day(s) still to come (not counted)</div>@endif
                                 @if ($o['unreviewed_records'] > 0)<div class="text-amber-700">{{ $o['unreviewed_records'] }} record(s) not yet reviewed</div>@endif
                             </td>
                         </tr>
