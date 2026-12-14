@@ -3,6 +3,7 @@
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\ApprovalsController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\NewPasswordController;
@@ -45,6 +46,7 @@ Route::middleware('guest')->group(function (): void {
 
 Route::middleware(['auth', 'active-user'])->group(function (): void {
     Route::get('/account', [AccountController::class, 'show'])->name('account.show');
+    Route::get('/approvals', ApprovalsController::class)->name('approvals.index');
     Route::get('/admin/audit', [AuditLogController::class, 'index'])
         ->middleware('can:audit.view')
         ->name('admin.audit.index');

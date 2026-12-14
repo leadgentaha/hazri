@@ -45,4 +45,17 @@ class User extends Authenticatable
             $this->notify(new ResetPassword($token));
         }
     }
+
+    /**
+     * Branches this user may see: every branch for super-admins and HR admins,
+     * otherwise the branches assigned to the account.
+     *
+     * @return list<int>
+     */
+    public function visibleBranchIds(): array
+    {
+        return $this->hasAnyRole(['super-admin', 'hr-admin'])
+            ? array_map('intval', Branch::query()->pluck('id')->all())
+            : array_map('intval', $this->branches()->pluck('branches.id')->all());
+    }
 }
