@@ -4,29 +4,113 @@
 @source '../../storage/framework/views/*.php';
 
 /*
- * Hazri design tokens
- * ink    #16313A  deep register-ink: sidebar, headings
- * paper  #F4F6F3  page background, a cool off-white
- * hazri  #0E6B57  primary actions and the current page
- * saffron #C98A12 items waiting for someone (pending, needs review)
- * rule   #D8DED9  borders and dividers
+ * Hazri design tokens: Lahore kashi tilework.
+ * The rail is lapis; the ground is cool lime plaster; status is told in the
+ * glazed tile hues (turquoise present, saffron late or waiting, leaf green
+ * leave or approved, brick absent or returned, plaster grey not marked).
+ * Neutral, primary and state scales are re-tinted here so every screen that
+ * uses slate/hazri/emerald/amber/red utilities joins the same world.
  */
-@theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+@font-face {
+    font-family: 'Schibsted Grotesk';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('../fonts/schibsted-grotesk-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+        U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
-    --color-ink: #16313a;
-    --color-ink-soft: #3d5660;
-    --color-paper: #f4f6f3;
-    --color-rule: #d8ded9;
-    --color-hazri-50: #ecf6f2;
-    --color-hazri-100: #d3ebe2;
-    --color-hazri-600: #13806a;
-    --color-hazri-700: #0e6b57;
-    --color-hazri-800: #0b5646;
-    --color-saffron-50: #fdf5e3;
-    --color-saffron-500: #c98a12;
-    --color-saffron-800: #7a520a;
+@font-face {
+    font-family: 'Schibsted Grotesk';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('../fonts/schibsted-grotesk-latin-ext.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C4,
+        U+2C60-2C7F, U+A720-A7FF;
+}
+
+@theme {
+    --font-sans: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif, 'Noto Nastaliq Urdu', 'Apple Color Emoji',
+        'Segoe UI Emoji';
+
+    --color-ink: #14213d;
+    --color-ink-soft: #4f5a73;
+    --color-paper: #f4f5f2;
+    --color-rule: #dde2ea;
+
+    /* Lapis: rail, primary actions, current page. */
+    --color-hazri-50: #edf1fa;
+    --color-hazri-100: #d6e0f3;
+    --color-hazri-200: #b3c4e6;
+    --color-hazri-600: #22478f;
+    --color-hazri-700: #1b3c7e;
+    --color-hazri-800: #14306b;
+    --color-hazri-900: #0e2350;
+
+    /* Glazed tile hues. */
+    --color-tile-present: #2a8f8c;
+    --color-tile-late: #d99a2b;
+    --color-tile-leave: #3d7a4c;
+    --color-tile-absent: #b4502e;
+    --color-tile-empty: #e3e6ea;
+    --color-turquoise-50: #e6f3f2;
+    --color-turquoise-700: #1d6664;
+    --color-saffron-50: #fcf2dc;
+    --color-saffron-500: #d99a2b;
+    --color-saffron-800: #6e4500;
+
+    /* Lapis-tinted neutrals replace Tailwind's slate everywhere. */
+    --color-slate-50: #f6f7f9;
+    --color-slate-100: #eceff4;
+    --color-slate-200: #dde2ea;
+    --color-slate-300: #c4ccd8;
+    --color-slate-400: #8f9ab0;
+    --color-slate-500: #66728b;
+    --color-slate-600: #4f5a73;
+    --color-slate-700: #3a4560;
+    --color-slate-800: #26304a;
+    --color-slate-900: #14213d;
+
+    /* Success and approval in leaf green; warnings in saffron; errors in brick. */
+    --color-emerald-50: #ecf5ee;
+    --color-emerald-100: #d5e9da;
+    --color-emerald-200: #b2d4ba;
+    --color-emerald-600: #3d7a4c;
+    --color-emerald-700: #2f6a3e;
+    --color-emerald-800: #255633;
+    --color-amber-50: #fcf2dc;
+    --color-amber-100: #f8e3b5;
+    --color-amber-200: #efcd85;
+    --color-amber-700: #855300;
+    --color-amber-800: #6e4500;
+    --color-red-50: #fbefea;
+    --color-red-100: #f6dccf;
+    --color-red-200: #eebfab;
+    --color-red-600: #b4502e;
+    --color-red-700: #9b3f22;
+    --color-red-800: #7f321b;
+    --color-red-900: #62260f;
+
+    /* Older screens and pagination use rose and gray; keep them in the world. */
+    --color-rose-50: #fbefea;
+    --color-rose-100: #f6dccf;
+    --color-rose-200: #eebfab;
+    --color-rose-600: #b4502e;
+    --color-rose-700: #9b3f22;
+    --color-rose-800: #7f321b;
+    --color-rose-900: #62260f;
+    --color-gray-50: #f6f7f9;
+    --color-gray-100: #eceff4;
+    --color-gray-200: #dde2ea;
+    --color-gray-300: #c4ccd8;
+    --color-gray-400: #8f9ab0;
+    --color-gray-500: #66728b;
+    --color-gray-600: #4f5a73;
+    --color-gray-700: #3a4560;
+    --color-gray-800: #26304a;
+    --color-gray-900: #14213d;
 }
 
 @layer base {
@@ -36,6 +120,11 @@
 
     body {
         font-feature-settings: 'ss01', 'cv11';
+    }
+
+    ::selection {
+        background: var(--color-hazri-100);
+        color: var(--color-ink);
     }
 
     /* Numbers line up in tables, totals and counters. */
@@ -66,7 +155,7 @@
     select {
         appearance: none;
         padding-right: 2.25rem;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%233d5660' stroke-width='1.6'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%234f5a73' stroke-width='1.6'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
         background-repeat: no-repeat;
         background-position: right 0.6rem center;
         background-size: 1.1rem;
@@ -74,13 +163,13 @@
 
     input::placeholder,
     textarea::placeholder {
-        color: #8a9a9f;
+        color: var(--color-slate-400);
     }
 
     input:where(:not([type='checkbox'], [type='radio'])):hover,
     select:hover,
     textarea:hover {
-        border-color: #b9c4bd;
+        border-color: var(--color-slate-300);
     }
 
     input:focus-visible,
@@ -88,7 +177,7 @@
     textarea:focus-visible {
         outline: none;
         border-color: var(--color-hazri-600);
-        box-shadow: 0 0 0 3px rgb(19 128 106 / 0.18);
+        box-shadow: 0 0 0 3px rgb(34 71 143 / 0.18);
     }
 
     input[type='checkbox'],
@@ -115,7 +204,7 @@
     input:disabled,
     select:disabled,
     textarea:disabled {
-        background-color: #eef1ee;
+        background-color: var(--color-slate-100);
         cursor: not-allowed;
     }
 
@@ -148,12 +237,12 @@
         padding: 0.5rem 0.75rem;
         font-size: 0.875rem;
         font-weight: 500;
-        color: #c9d6d3;
-        transition: background-color 120ms ease, color 120ms ease;
+        color: #dbe3f4;
+        transition: background-color 150ms ease, color 150ms ease;
     }
 
     .nav-link:hover {
-        background-color: rgb(255 255 255 / 0.06);
+        background-color: rgb(255 255 255 / 0.08);
         color: #fff;
     }
 
@@ -166,11 +255,23 @@
         color: var(--color-hazri-700);
     }
 
+    .nav-count {
+        margin-left: auto;
+        border-radius: 999px;
+        background: var(--color-tile-late);
+        padding: 0 0.5rem;
+        font-size: 0.75rem;
+        font-weight: 700;
+        line-height: 1.25rem;
+        color: #2b1b00;
+        font-variant-numeric: tabular-nums;
+    }
+
     .nav-link svg {
         width: 1.25rem;
         height: 1.25rem;
         flex-shrink: 0;
-        color: #8fb0a8;
+        color: #9fb1d6;
     }
 
     .btn {
@@ -202,8 +303,56 @@
     }
 
     .btn-quiet:hover {
-        border-color: #b9c4bd;
+        border-color: var(--color-slate-300);
         background-color: var(--color-hazri-50);
+    }
+
+    /* One glazed tile: a person-day coloured by status. */
+    .tile {
+        display: block;
+        aspect-ratio: 1;
+        border-radius: 3px;
+        background: var(--color-tile-empty);
+        box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.35);
+    }
+
+    .tile-present { background: var(--color-tile-present); }
+    .tile-late { background: var(--color-tile-late); }
+    .tile-leave {
+        /* Stripes keep leave apart from present for colour-blind readers. */
+        background: repeating-linear-gradient(135deg, var(--color-tile-leave) 0 3px, #4f8d5e 3px 5px);
+    }
+    .tile-absent { background: var(--color-tile-absent); }
+    .tile-other { background: var(--color-hazri-600); }
+
+    /* A workflow state stamped onto its record: it stays, with who and when. */
+    .stamp {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        border: 1.5px solid currentColor;
+        border-radius: 4px;
+        padding: 0.05rem 0.45rem;
+        font-size: 0.6875rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        line-height: 1.1rem;
+        white-space: nowrap;
+    }
+
+    .stamp-waiting { color: var(--color-saffron-800); background: var(--color-saffron-50); }
+    .stamp-done { color: var(--color-emerald-800); background: var(--color-emerald-50); }
+    .stamp-moving { color: var(--color-hazri-700); background: var(--color-hazri-50); }
+    .stamp-stopped { color: var(--color-red-800); background: var(--color-red-50); }
+    .stamp-neutral { color: var(--color-slate-600); background: var(--color-slate-100); }
+
+    /* Faint girih lattice at the foot of the rail. */
+    .rail-lattice {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48' fill='none' stroke='%23ffffff' stroke-width='1'%3E%3Cpath d='M24 4l6 14 14 6-14 6-6 14-6-14-14-6 14-6z'/%3E%3Cpath d='M10 10l28 28M38 10L10 38' opacity='.5'/%3E%3C/svg%3E");
+        background-size: 48px 48px;
+        opacity: 0.07;
+        mask-image: linear-gradient(to top, #000 0%, transparent 100%);
     }
 
     /* Drawer for small screens; desktop keeps the sidebar in place. */

@@ -4,199 +4,244 @@
 @section('heading', 'Dashboard')
 
 @section('content')
+    @php
+        $hour = (int) now()->format('G');
+        $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
+        $actions = array_values(array_filter([
+            ['label' => 'Mark attendance', 'route' => 'attendance.index', 'show' => $user->can('attendance.create')],
+            ['label' => 'Add employee', 'route' => 'employees.create', 'show' => $user->can('employees.create')],
+            ['label' => 'Run payroll', 'route' => 'payroll.index', 'show' => $user->can('payroll.create')],
+            ['label' => 'Issue a letter', 'route' => 'letters.index', 'show' => $user->can('letters.issue')],
+            ['label' => 'Find an employee', 'route' => 'employees.index', 'show' => $user->can('employees.view') && ! $user->can('employees.create')],
+        ], fn ($action) => $action['show']));
+
+        // Flatten the pending work into one short list, oldest first per kind.
+        $waiting = collect();
+        foreach (['attendance_submitted' => 'Review day', 'attendance_entered' => 'Submit day'] as $key => $verb) {
+            foreach ($pending[$key] ?? [] as $row) {
+                $day = \Carbon\CarbonImmutable::parse($row->work_date);
+                $waiting->push(['title' => 'Attendance · '.$day->format('D j M'), 'meta' => $row->branch_name.' · '.$row->total.' '.str('record')->plural($row->total).($key === 'attendance_submitted' ? ' submitted' : ' entered'),
+                    'href' => route('attendance.index', ['date' => $day->format('Y-m-d'), 'branch_id' => $row->branch_id]), 'action' => $verb, 'stamp' => $key === 'attendance_submitted' ? 'submitted' : 'entered']);
+            }
+        }
+        foreach ($pending['leaves'] ?? [] as $leave) {
+            $waiting->push(['title' => $leave->employee->full_name.' · '.($leave->leaveType?->name ?? 'Leave'), 'meta' => $leave->starts_on->format('j M').'–'.$leave->ends_on->format('j M').' · '.$leave->branch?->name,
+                'href' => route('people-operations.index'), 'action' => 'Decide', 'stamp' => 'pending']);
+        }
+        foreach ($pending['advances'] ?? [] as $advance) {
+            $waiting->push(['title' => $advance->employee->full_name.' · Advance '.$advance->currency_code.' '.number_format((float) $advance->requested_amount), 'meta' => 'Requested '.$advance->created_at->format('j M').' · '.$advance->branch?->name,
+                'href' => route('people-operations.index'), 'action' => 'Decide', 'stamp' => 'pending']);
+        }
+        $payrollStep = ['draft' => 'Mark as reviewed', 'reviewed' => 'Approve', 'approved' => 'Finalize', 'finalized' => 'Record payment'];
+        foreach ($pending['payroll'] ?? [] as $run) {
+            $waiting->push(['title' => 'Payroll · '.$run->period_starts_on->format('F Y'), 'meta' => $run->branch?->name.' · '.$run->items_count.' '.str('employee')->plural($run->items_count),
+                'href' => route('payroll.runs.show', $run), 'action' => $payrollStep[$run->status] ?? 'Open', 'stamp' => $run->status]);
+        }
+        foreach ($pending['budgets'] ?? [] as $budget) {
+            $waiting->push(['title' => 'Hiring budget · '.($budget->designation?->name ?? $budget->department?->name ?? 'General'), 'meta' => $budget->branch?->name.' · '.$budget->currency_code.' '.number_format((float) $budget->requested_amount),
+                'href' => route('hiring.index'), 'action' => 'Decide', 'stamp' => 'pending']);
+        }
+        $waitingTotal = $waiting->count();
+        $kindOrder = ['present', 'late', 'other', 'leave', 'absent', 'empty'];
+        $kindFallback = ['present' => 'Present', 'late' => 'Late', 'leave' => 'On leave', 'absent' => 'Absent', 'other' => 'Other status', 'empty' => 'Not marked'];
+    @endphp
+
     <div class="space-y-6">
-        @php
-            $hour = (int) now()->format('G');
-            $greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
-            $actions = array_values(array_filter([
-                ['label' => 'Mark attendance', 'hint' => 'Enter today\'s register', 'route' => 'attendance.index', 'show' => $user->can('attendance.create'),
-                    'icon' => '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4M8.5 15l2.2 2.2L15.5 13"/>'],
-                ['label' => 'Add employee', 'hint' => 'New joiner profile', 'route' => 'employees.create', 'show' => $user->can('employees.create'),
-                    'icon' => '<circle cx="10" cy="8" r="3.5"/><path d="M4 20v-1a6 6 0 0 1 9-5.2M18 14v6M15 17h6"/>'],
-                ['label' => 'Leave requests', 'hint' => 'Approve or record leave', 'route' => 'people-operations.index', 'show' => $user->can('leaves.view'),
-                    'icon' => '<path d="M4 20.5h16M6 20.5V11l6-4.5 6 4.5v9.5"/><path d="M10 20.5v-5h4v5"/>'],
-                ['label' => 'Run payroll', 'hint' => 'Calculate this month', 'route' => 'payroll.index', 'show' => $user->can('payroll.create'),
-                    'icon' => '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>'],
-                ['label' => 'Issue a letter', 'hint' => 'Offer, experience, salary', 'route' => 'letters.index', 'show' => $user->can('letters.issue'),
-                    'icon' => '<path d="M6 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 6 20z"/><path d="M12 3.5V8h4M8.5 12h6M8.5 15.5h6"/>'],
-                ['label' => 'Find an employee', 'hint' => 'Search the directory', 'route' => 'employees.index', 'show' => $user->can('employees.view') && ! $user->can('employees.create'),
-                    'icon' => '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'],
-            ], fn ($action) => $action['show']));
-            $waiting = array_values(array_filter([
-                isset($pendingLeaves) && $pendingLeaves > 0 ? ['count' => $pendingLeaves, 'label' => 'leave '.str('request')->plural($pendingLeaves).' to review', 'route' => 'people-operations.index'] : null,
-                isset($pendingAdvances) && $pendingAdvances > 0 ? ['count' => $pendingAdvances, 'label' => 'advance '.str('request')->plural($pendingAdvances).' to review', 'route' => 'people-operations.index'] : null,
-                isset($pendingHiringBudgets) && $pendingHiringBudgets > 0 ? ['count' => $pendingHiringBudgets, 'label' => 'hiring '.str('budget')->plural($pendingHiringBudgets).' to approve', 'route' => 'hiring.index'] : null,
-            ]));
-        @endphp
-
-        <section aria-labelledby="greeting" class="overflow-hidden rounded-2xl bg-ink text-white">
-            <div class="flex flex-wrap items-end justify-between gap-4 px-6 pt-6 sm:px-8">
-                <div>
-                    <h2 id="greeting" class="text-2xl font-semibold tracking-tight sm:text-3xl">{{ $greeting }}, {{ str($user->name)->before(' ') }}</h2>
-                    <p class="mt-1 text-sm text-[#b7cbc6]">{{ now()->format('l, j F') }}. Figures below cover only the branches you can see.</p>
-                </div>
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+                <h2 class="text-2xl font-bold tracking-tight">{{ $greeting }}, {{ str($user->name)->before(' ') }}</h2>
+                <p class="mt-1 text-sm text-slate-600">{{ now()->format('l j F Y') }} · showing only the branches you can see</p>
             </div>
-            @if ($actions !== [])
-                <ul class="mt-6 grid gap-px bg-white/10 sm:grid-cols-2 {{ [1 => 'lg:grid-cols-1', 2 => 'lg:grid-cols-2', 3 => 'lg:grid-cols-3', 4 => 'lg:grid-cols-4'][count($actions)] ?? 'lg:grid-cols-5' }}">
-                    @foreach ($actions as $action)
-                        <li class="bg-ink">
-                            <a href="{{ route($action['route']) }}" class="flex h-full items-center gap-3 px-6 py-4 transition hover:bg-white/5 sm:px-8 lg:px-6">
-                                <svg aria-hidden="true" class="size-6 shrink-0 text-[#7fd1bb]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $action['icon'] !!}</svg>
-                                <span>
-                                    <span class="block text-sm font-semibold">{{ $action['label'] }}</span>
-                                    <span class="block text-xs text-[#9db8b1]">{{ $action['hint'] }}</span>
-                                </span>
-                            </a>
-                        </li>
-                    @endforeach
-                </ul>
+            <div class="flex flex-wrap gap-2">
+                @foreach (array_slice($actions, 0, 3) as $action)
+                    <a href="{{ route($action['route']) }}" class="btn btn-quiet {{ $loop->first ? '' : 'max-sm:hidden' }}">{{ $action['label'] }}</a>
+                @endforeach
+                @if ($waitingTotal > 0)
+                    <a href="{{ route('approvals.index') }}" class="btn btn-primary">Open approvals <span class="tabular">({{ $waitingTotal }})</span></a>
+                @endif
+            </div>
+        </div>
+
+        <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
+            @if ($pending !== [])
+                <section aria-labelledby="waiting-heading" class="rounded-xl border border-rule bg-white">
+                    <div class="flex items-center justify-between gap-3 px-5 pt-4">
+                        <h3 id="waiting-heading" class="flex items-center gap-2 font-bold">Waiting on you
+                            <span class="rounded-full bg-saffron-50 px-2 text-xs font-bold leading-5 text-saffron-800 tabular">{{ $waitingTotal }}</span>
+                        </h3>
+                        @if ($waitingTotal > 6)<a href="{{ route('approvals.index') }}" class="text-sm font-semibold text-hazri-700 underline-offset-4 hover:underline">See all</a>@endif
+                    </div>
+                    <ul class="mt-2 divide-y divide-slate-100">
+                        @forelse ($waiting->take(6) as $item)
+                            <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
+                                <div class="min-w-0 basis-full sm:basis-0 sm:flex-1">
+                                    <p class="font-semibold sm:truncate">{{ $item['title'] }}</p>
+                                    <p class="text-sm text-slate-600 sm:truncate">{{ $item['meta'] }}</p>
+                                </div>
+                                <x-stamp :status="$item['stamp']" />
+                                <a href="{{ $item['href'] }}" class="btn btn-quiet ml-auto py-1.5 sm:ml-0">{{ $item['action'] }}</a>
+                            </li>
+                        @empty
+                            <li class="flex items-center gap-3 px-5 py-6 text-sm text-slate-600">
+                                <span class="grid size-6 grid-cols-2 gap-[2px]" aria-hidden="true"><span class="tile tile-present"></span><span class="tile tile-present"></span><span class="tile tile-present"></span><span class="tile tile-present"></span></span>
+                                Nothing is waiting on you. New requests and submitted days will appear here.
+                            </li>
+                        @endforelse
+                    </ul>
+                </section>
             @endif
-        </section>
 
-        @if ($waiting !== [])
-            <section aria-label="Waiting for you" class="rounded-xl border border-saffron-500/40 bg-saffron-50 px-5 py-4">
-                <h2 class="text-sm font-semibold text-saffron-800">Waiting for you</h2>
-                <ul class="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-                    @foreach ($waiting as $item)
-                        <li>
-                            <a href="{{ route($item['route']) }}" class="inline-flex items-baseline gap-2 text-sm text-ink underline-offset-4 hover:underline">
-                                <span class="text-xl font-semibold tabular text-saffron-800">{{ number_format($item['count']) }}</span>{{ $item['label'] }}
-                            </a>
-                        </li>
-                    @endforeach
-                </ul>
-            </section>
-        @endif
-
-        @isset($employeeCounts)
-            <section aria-label="Employee overview">
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <article class="rounded-xl border border-rule bg-white p-5">
-                        <p class="text-sm text-slate-600">Active employees</p>
-                        <p class="mt-2 text-3xl font-semibold">{{ number_format($employeeCounts['active']) }}</p>
-                    </article>
-                    <article class="rounded-xl border border-rule bg-white p-5">
-                        <p class="text-sm text-slate-600">Former or archived employees</p>
-                        <p class="mt-2 text-3xl font-semibold">{{ number_format($employeeCounts['former']) }}</p>
-                    </article>
-                </div>
-                <div class="mt-4 grid gap-4 lg:grid-cols-2">
-                    <article class="rounded-xl border border-rule bg-white p-5">
-                        <h3 class="font-semibold">Employee distribution by branch</h3>
-                        <ul class="mt-3 divide-y divide-slate-100">
-                            @forelse ($branchDistribution as $branch)
-                                <li class="flex justify-between py-2 text-sm"><span>{{ $branch->label }}</span><span class="font-medium">{{ number_format($branch->total) }}</span></li>
-                            @empty
-                                <li class="py-2 text-sm text-slate-500">No visible employees.</li>
-                            @endforelse
+            @isset($todayTiles)
+                <section aria-labelledby="today-heading" class="max-lg:order-first rounded-xl border border-rule bg-white px-5 py-4 {{ $pending === [] ? 'lg:col-span-2' : '' }}">
+                    <div class="flex items-center justify-between gap-3">
+                        <h3 id="today-heading" class="font-bold">Today's attendance</h3>
+                        @can('attendance.create')<a href="{{ route('attendance.index') }}" class="text-sm font-semibold text-hazri-700 underline-offset-4 hover:underline">Open register</a>@endcan
+                    </div>
+                    @forelse ($todayTiles as $strip)
+                        <div class="mt-4">
+                            <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                                <h4 class="font-semibold">{{ $strip['branch']->name }}</h4>
+                                <p class="text-sm text-slate-600 tabular">
+                                    {{ collect($kindOrder)->filter(fn ($kind) => ($strip['counts'][$kind] ?? 0) > 0)->map(fn ($kind) => $strip['counts'][$kind].' '.strtolower($strip['labels'][$kind] ?? $kindFallback[$kind]))->join(' · ') }}
+                                </p>
+                            </div>
+                            <ul class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(1.375rem,1fr))] gap-1" aria-label="{{ $strip['branch']->name }}: one tile per person">
+                                @foreach ($strip['tiles'] as $tile)
+                                    <li class="tile {{ $tile['kind'] === 'empty' ? '' : 'tile-'.$tile['kind'] }}" title="{{ $tile['name'] }} ({{ $tile['code'] }}): {{ $tile['label'] }}">
+                                        <span class="sr-only">{{ $tile['name'] }}: {{ $tile['label'] }}</span>
+                                    </li>
+                                @endforeach
+                            </ul>
+                            @if ($strip['hidden'] > 0)<p class="mt-1 text-xs text-slate-500">and {{ $strip['hidden'] }} more in the register</p>@endif
+                        </div>
+                    @empty
+                        <p class="mt-3 text-sm text-slate-600">No active employees in your branches yet.</p>
+                    @endforelse
+                    @php($shownKinds = collect($todayTiles)->flatMap(fn ($strip) => array_keys($strip['counts']))->unique())
+                    @if ($shownKinds->isNotEmpty())
+                        <ul class="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-600" aria-label="Tile colours">
+                            @foreach ($kindOrder as $kind)
+                                @continue(! $shownKinds->contains($kind))
+                                <li class="flex items-center gap-1.5"><span class="tile size-3 {{ $kind === 'empty' ? '' : 'tile-'.$kind }}"></span>{{ collect($todayTiles)->map(fn ($strip) => $strip['labels'][$kind] ?? null)->filter()->first() ?? $kindFallback[$kind] }}</li>
+                            @endforeach
                         </ul>
-                    </article>
-                    <article class="rounded-xl border border-rule bg-white p-5">
-                        <h3 class="font-semibold">Employee distribution by department</h3>
-                        <ul class="mt-3 divide-y divide-slate-100">
-                            @forelse ($departmentDistribution as $department)
-                                <li class="flex justify-between py-2 text-sm"><span>{{ $department->label }}</span><span class="font-medium">{{ number_format($department->total) }}</span></li>
-                            @empty
-                                <li class="py-2 text-sm text-slate-500">No visible employees.</li>
-                            @endforelse
-                        </ul>
-                    </article>
-                </div>
-            </section>
-        @endisset
+                    @endif
+                </section>
+            @endisset
+        </div>
 
         @isset($todayAttendance)
-            <section class="rounded-xl border border-rule bg-white p-5">
-                <h3 class="font-semibold">Today's recorded attendance</h3>
-                <p class="mt-1 text-sm text-slate-600">Counts include entered records only; unmarked employees are not counted as absent.</p>
-                <div class="mt-3 overflow-x-auto">
-                    <table class="w-full text-left text-sm">
-                        <thead><tr class="border-b border-slate-200 text-slate-600"><th class="py-2 pr-4 font-medium">Configured status</th><th class="py-2 pr-4 font-medium">Workflow</th><th class="py-2 text-right font-medium">Records</th></tr></thead>
+            @if ($todayAttendance->isNotEmpty())
+                <details class="rounded-xl border border-rule bg-white px-5 py-3">
+                    <summary class="cursor-pointer text-sm font-semibold text-slate-700">Today's records by status and workflow</summary>
+                    <table class="mt-2 w-full text-left text-sm">
+                        <thead><tr class="border-b border-slate-200 text-slate-600"><th class="py-2 pr-4 font-medium">Status</th><th class="py-2 pr-4 font-medium">Workflow</th><th class="py-2 text-right font-medium">Records</th></tr></thead>
                         <tbody>
-                            @forelse ($todayAttendance as $row)
-                                <tr class="border-b border-slate-100"><td class="py-2 pr-4">{{ $row->status }}</td><td class="py-2 pr-4 capitalize">{{ str_replace('_', ' ', $row->workflow_state) }}</td><td class="py-2 text-right">{{ number_format($row->total) }}</td></tr>
-                            @empty
-                                <tr><td colspan="3" class="py-3 text-slate-500">No attendance records have been entered for today.</td></tr>
-                            @endforelse
+                            @foreach ($todayAttendance as $row)
+                                <tr class="border-b border-slate-100"><td class="py-2 pr-4">{{ $row->status }}</td><td class="py-2 pr-4"><x-stamp :status="$row->workflow_state" /></td><td class="py-2 text-right">{{ number_format($row->total) }}</td></tr>
+                            @endforeach
                         </tbody>
                     </table>
-                </div>
-            </section>
+                </details>
+            @endif
         @endisset
 
         @isset($leaveThisWeek)
-            <section class="grid gap-4 lg:grid-cols-2" aria-label="Time off">
-                <div class="rounded-xl border border-rule bg-white p-5">
-                    <h3 class="font-semibold">On leave in the next 7 days</h3>
-                    <ul class="mt-3 divide-y divide-slate-100">
+            <section class="grid gap-5 lg:grid-cols-2" aria-label="Time off">
+                <div class="rounded-xl border border-rule bg-white px-5 py-4">
+                    <div class="flex items-center justify-between gap-3">
+                        <h3 class="font-bold">On leave in the next 7 days</h3>
+                        <a href="{{ route('people-operations.calendar') }}" class="text-sm font-semibold text-hazri-700 underline-offset-4 hover:underline">Calendar</a>
+                    </div>
+                    <ul class="mt-2 divide-y divide-slate-100">
                         @forelse ($leaveThisWeek as $leave)
                             @php($onLeaveToday = $leave->starts_on->lte(today()) && $leave->ends_on->gte(today()))
-                            <li class="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
-                                <span>{{ $leave->employee->full_name }} <span class="text-xs text-slate-500">{{ $leave->employee->employee_code }} · {{ $leave->employee->branch->name }}</span></span>
-                                <span class="text-slate-600">
-                                    @if ($onLeaveToday)<span class="mr-1 rounded bg-saffron-50 px-1.5 py-0.5 text-xs font-semibold text-saffron-800">Today</span>@endif
-                                    {{ $leave->leaveType->name }} · {{ $leave->starts_on->format('M j') }}@if (! $leave->starts_on->eq($leave->ends_on))–{{ $leave->ends_on->format('M j') }}@endif
+                            <li class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                                <span><span class="font-semibold">{{ $leave->employee->full_name }}</span> <span class="text-slate-500">{{ $leave->employee->employee_code }} · {{ $leave->employee->branch->name }}</span></span>
+                                <span class="flex items-center gap-2 text-slate-600">
+                                    @if ($onLeaveToday)<span class="stamp stamp-waiting">Today</span>@endif
+                                    {{ $leave->leaveType->name }} · {{ $leave->starts_on->format('j M') }}@if (! $leave->starts_on->eq($leave->ends_on))–{{ $leave->ends_on->format('j M') }}@endif
                                 </span>
                             </li>
                         @empty
-                            <li class="py-2 text-sm text-slate-500">No approved leave in the next 7 days.</li>
+                            <li class="py-3 text-sm text-slate-500">No approved leave in the next 7 days.</li>
                         @endforelse
                     </ul>
                 </div>
-                <div class="rounded-xl border border-rule bg-white p-5">
-                    <h3 class="font-semibold">Holidays in the next 30 days</h3>
-                    <ul class="mt-3 divide-y divide-slate-100">
+                <div class="rounded-xl border border-rule bg-white px-5 py-4">
+                    <h3 class="font-bold">Holidays in the next 30 days</h3>
+                    <ul class="mt-2 divide-y divide-slate-100">
                         @forelse ($upcomingHolidays as $holiday)
-                            <li class="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{{ $holiday->name }} <span class="text-xs text-slate-500">{{ $holiday->branch->name }}</span></span><span class="text-slate-600">{{ $holiday->holiday_date->format('D, M j') }}</span></li>
+                            <li class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                                <span><span class="font-semibold">{{ $holiday->name }}</span> <span class="text-slate-500">{{ $holiday->branch->name }}</span></span>
+                                <span class="text-slate-600 tabular">{{ $holiday->holiday_date->format('D j M') }}</span>
+                            </li>
                         @empty
-                            <li class="py-2 text-sm text-slate-500">No holidays in the next 30 days.</li>
+                            <li class="py-3 text-sm text-slate-500">No holidays in the next 30 days.</li>
                         @endforelse
                     </ul>
                 </div>
             </section>
         @endisset
 
-        @if (isset($pendingLeaves) || isset($pendingAdvances) || isset($payrollStatuses) || isset($candidateStatuses) || isset($pendingHiringBudgets))
-            <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Pending workflows">
-                @isset($pendingLeaves)
-                    <a href="{{ route('people-operations.index') }}" class="rounded-xl border border-rule bg-white p-5 hover:border-hazri-600">
-                        <p class="text-sm text-slate-600">Pending leave requests</p><p class="mt-2 text-3xl font-semibold">{{ number_format($pendingLeaves) }}</p>
-                    </a>
+        @if (isset($employeeCounts) || isset($payrollStatuses) || isset($candidateStatuses))
+            <section class="grid gap-5 lg:grid-cols-3" aria-label="Organisation overview">
+                @isset($employeeCounts)
+                    <div class="rounded-xl border border-rule bg-white px-5 py-4 lg:col-span-2">
+                        <div class="flex flex-wrap items-baseline justify-between gap-2">
+                            <h3 class="font-bold">People</h3>
+                            <p class="text-sm text-slate-600"><span class="font-semibold text-ink tabular">{{ number_format($employeeCounts['active']) }}</span> Active employees · <span class="tabular">{{ number_format($employeeCounts['former']) }}</span> Former or archived employees</p>
+                        </div>
+                        <div class="mt-3 grid gap-x-8 sm:grid-cols-2">
+                            <div>
+                                <h4 class="text-xs font-semibold text-slate-500">By branch</h4>
+                                <ul class="mt-1 divide-y divide-slate-100">
+                                    @forelse ($branchDistribution as $branch)
+                                        <li class="flex justify-between py-2 text-sm"><span>{{ $branch->label }}</span><span class="font-semibold tabular">{{ number_format($branch->total) }}</span></li>
+                                    @empty
+                                        <li class="py-2 text-sm text-slate-500">No visible employees.</li>
+                                    @endforelse
+                                </ul>
+                            </div>
+                            <div>
+                                <h4 class="text-xs font-semibold text-slate-500">By department</h4>
+                                <ul class="mt-1 divide-y divide-slate-100">
+                                    @forelse ($departmentDistribution as $department)
+                                        <li class="flex justify-between py-2 text-sm"><span>{{ $department->label }}</span><span class="font-semibold tabular">{{ number_format($department->total) }}</span></li>
+                                    @empty
+                                        <li class="py-2 text-sm text-slate-500">No visible employees.</li>
+                                    @endforelse
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
                 @endisset
-                @isset($pendingAdvances)
-                    <a href="{{ route('people-operations.index') }}" class="rounded-xl border border-rule bg-white p-5 hover:border-hazri-600">
-                        <p class="text-sm text-slate-600">Pending advance requests</p><p class="mt-2 text-3xl font-semibold">{{ number_format($pendingAdvances) }}</p>
-                    </a>
-                @endisset
-                @isset($payrollStatuses)
-                    <article class="rounded-xl border border-rule bg-white p-5">
-                        <h3 class="font-semibold">Payroll run statuses</h3>
-                        <ul class="mt-2 divide-y divide-slate-100">
-                            @forelse ($payrollStatuses as $status)
-                                <li class="flex justify-between py-2 text-sm"><span class="capitalize">{{ $status->status }}</span><span>{{ number_format($status->total) }}</span></li>
-                            @empty
-                                <li class="py-2 text-sm text-slate-500">No payroll runs.</li>
-                            @endforelse
-                        </ul>
-                    </article>
-                @endisset
-                @isset($pendingHiringBudgets)
-                    <a href="{{ route('hiring.index') }}" class="rounded-xl border border-rule bg-white p-5 hover:border-hazri-600">
-                        <p class="text-sm text-slate-600">Pending hiring budgets</p><p class="mt-2 text-3xl font-semibold">{{ number_format($pendingHiringBudgets) }}</p>
-                    </a>
-                @endisset
-                @isset($candidateStatuses)
-                    <article class="rounded-xl border border-rule bg-white p-5">
-                        <h3 class="font-semibold">Candidate pipeline</h3>
-                        <ul class="mt-2 divide-y divide-slate-100">
-                            @forelse ($candidateStatuses as $candidateStatus)
-                                <li class="flex justify-between py-2 text-sm"><span class="capitalize">{{ str_replace('_', ' ', $candidateStatus->status) }}</span><span>{{ number_format($candidateStatus->total) }}</span></li>
-                            @empty
-                                <li class="py-2 text-sm text-slate-500">No candidates.</li>
-                            @endforelse
-                        </ul>
-                    </article>
-                @endisset
+                <div class="space-y-5">
+                    @isset($payrollStatuses)
+                        <div class="rounded-xl border border-rule bg-white px-5 py-4">
+                            <h3 class="font-bold">Payroll runs</h3>
+                            <ul class="mt-2 space-y-2">
+                                @forelse ($payrollStatuses as $status)
+                                    <li class="flex items-center justify-between text-sm"><x-stamp :status="$status->status" /><span class="font-semibold tabular">{{ number_format($status->total) }}</span></li>
+                                @empty
+                                    <li class="text-sm text-slate-500">No payroll runs yet.</li>
+                                @endforelse
+                            </ul>
+                        </div>
+                    @endisset
+                    @isset($candidateStatuses)
+                        <div class="rounded-xl border border-rule bg-white px-5 py-4">
+                            <h3 class="font-bold">Candidate pipeline</h3>
+                            <ul class="mt-2 space-y-2">
+                                @forelse ($candidateStatuses as $candidateStatus)
+                                    <li class="flex items-center justify-between text-sm"><x-stamp :status="$candidateStatus->status" /><span class="font-semibold tabular">{{ number_format($candidateStatus->total) }}</span></li>
+                                @empty
+                                    <li class="text-sm text-slate-500">No candidates yet.</li>
+                                @endforelse
+                            </ul>
+                        </div>
+                    @endisset
+                </div>
             </section>
         @endif
     </div>

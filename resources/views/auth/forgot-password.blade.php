@@ -3,7 +3,7 @@
 @section('title', 'Reset password')
 
 @section('content')
-    <section class="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-9">
+    <section>
         <a href="{{ route('login') }}" class="text-sm font-medium text-hazri-800 underline-offset-4 hover:underline">Back to sign in</a>
         <h1 class="mt-6 text-2xl font-semibold tracking-tight">Reset your password</h1>
         <p class="mt-2 text-sm leading-6 text-slate-600">Enter your account email. If an active account matches, we’ll send reset instructions.</p>

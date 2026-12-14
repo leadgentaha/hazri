@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T21:53:50.509845+05:00",
+  "title": "Design System: Hazri",
+  "extensions": {
+    "colorMeta": {
+      "lapis-rail": {
+        "role": "primary",
+        "displayName": "Lapis rail",
+        "tonalRamp": [
+          "#0c1d44",
+          "#14306b",
+          "#1b3c7e",
+          "#22478f",
+          "#4a6bb0",
+          "#9fb1d6",
+          "#d6e0f3",
+          "#edf1fa"
+        ]
+      },
+      "plaster": {
+        "role": "neutral",
+        "displayName": "Lime plaster"
+      },
+      "tile-present": {
+        "role": "status",
+        "displayName": "Turquoise"
+      },
+      "tile-late": {
+        "role": "status",
+        "displayName": "Saffron"
+      },
+      "tile-leave": {
+        "role": "status",
+        "displayName": "Leaf"
+      },
+      "tile-absent": {
+        "role": "status",
+        "displayName": "Brick"
+      }
+    },
+    "typographyMeta": {
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Page greeting and page titles."
+      },
+      "stamp": {
+        "displayName": "Stamp",
+        "purpose": "Workflow state stamps only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "tile-glaze",
+        "value": "inset 0 -2px 0 rgb(0 0 0 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.35)",
+        "purpose": "Glaze on status tiles; the only depth in the system."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control",
+        "value": "120ms ease",
+        "purpose": "Button background and border changes."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action in a view.",
+      "html": "<button class=\"ds-btn-primary\">Open approvals</button>",
+      "css": ".ds-btn-primary{font:600 14px/20px 'Schibsted Grotesk',system-ui,sans-serif;background:#1b3c7e;color:#fff;border:0;border-radius:8px;padding:.55rem .9rem;transition:background-color 120ms ease;cursor:pointer}.ds-btn-primary:hover{background:#14306b}.ds-btn-primary:focus-visible{outline:3px solid rgb(34 71 143/.35);outline-offset:2px}.ds-btn-primary:active{background:#0c1d44}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Secondary actions and per-row actions.",
+      "html": "<button class=\"ds-btn-quiet\">Submit day</button>",
+      "css": ".ds-btn-quiet{font:600 14px/20px 'Schibsted Grotesk',system-ui,sans-serif;background:#fff;color:#14213d;border:1px solid #dde2ea;border-radius:8px;padding:.55rem .9rem;cursor:pointer}.ds-btn-quiet:hover{background:#edf1fa;border-color:#c3cbd8}.ds-btn-quiet:focus-visible{outline:3px solid rgb(34 71 143/.35);outline-offset:2px}.ds-btn-quiet:active{background:#d6e0f3}"
+    },
+    {
+      "name": "Tile Strip",
+      "kind": "custom",
+      "description": "One glazed tile per person for a branch's day.",
+      "html": "<div class=\"ds-strip\"><span class=\"ds-tile ds-p\"></span><span class=\"ds-tile ds-p\"></span><span class=\"ds-tile ds-a\"></span><span class=\"ds-tile ds-l\"></span><span class=\"ds-tile ds-v\"></span><span class=\"ds-tile\"></span></div>",
+      "css": ".ds-strip{display:grid;grid-template-columns:repeat(6,22px);gap:4px}.ds-tile{aspect-ratio:1;border-radius:3px;background:#e3e6ea;box-shadow:inset 0 -2px 0 rgb(0 0 0/.1),inset 0 1px 0 rgb(255 255 255/.35)}.ds-p{background:#2a8f8c}.ds-l{background:#d99a2b}.ds-a{background:#b4502e}.ds-v{background:repeating-linear-gradient(135deg,#3d7a4c 0 3px,#4f8d5e 3px 5px)}.ds-tile:hover{outline:2px solid #14213d;outline-offset:1px}"
+    },
+    {
+      "name": "Stamp",
+      "kind": "chip",
+      "refersTo": "stamp-waiting",
+      "description": "A workflow state stamped on its record.",
+      "html": "<span class=\"ds-stamp ds-wait\">Submitted</span> <span class=\"ds-stamp ds-done\">Approved</span> <span class=\"ds-stamp ds-stop\">Returned</span>",
+      "css": ".ds-stamp{display:inline-flex;font:700 11px/17.6px 'Schibsted Grotesk',system-ui,sans-serif;letter-spacing:.05em;text-transform:uppercase;border:1.5px solid currentColor;border-radius:4px;padding:1px 7px}.ds-wait{color:#6e4500;background:#fcf2dc}.ds-done{color:#255633;background:#ecf5ee}.ds-stop{color:#7f321b;background:#fbefea}"
+    },
+    {
+      "name": "Rail Nav Item",
+      "kind": "nav",
+      "description": "Navigation link on the lapis rail with a pending count.",
+      "html": "<nav class=\"ds-rail\"><a class=\"ds-nav\" href=\"#\">Approvals <span class=\"ds-count\">10</span></a></nav>",
+      "css": ".ds-rail{background:#14306b;padding:8px;width:240px}.ds-nav{display:flex;align-items:center;gap:12px;color:#dbe3f4;font:500 14px/20px 'Schibsted Grotesk',system-ui,sans-serif;padding:8px 12px;border-radius:8px;text-decoration:none}.ds-nav:hover{background:rgb(255 255 255/.08);color:#fff}.ds-nav:focus-visible{outline:2px solid #d99a2b}.ds-count{margin-left:auto;background:#d99a2b;color:#2b1b00;border-radius:999px;padding:0 8px;font-size:12px;font-weight:700}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "White panel on plaster, separated by a rule.",
+      "html": "<section class=\"ds-panel\"><h3>Waiting on you</h3><p>Nothing is waiting on you.</p></section>",
+      "css": ".ds-panel{background:#fff;border:1px solid #dde2ea;border-radius:12px;padding:16px 20px;font:400 14px/20px 'Schibsted Grotesk',system-ui,sans-serif;color:#4f5a73}.ds-panel h3{margin:0 0 6px;font-size:16px;font-weight:700;color:#14213d}"
+    }
+  ],
+  "narrative": {
+    "northStar": "the Wazir Khan register",
+    "overview": "**North star: the Wazir Khan register.** Hazri borrows from the kashi tilework of Lahore's Wazir Khan mosque: a deep lapis frame and glazed tiles laid in rows. Each tile is one person on one day, so a branch's day reads as a strip of colour before any number is read. The ground is cool lime plaster and the type is a plain grotesk. The ornament stays in the rail and the tiles, never in the work area.",
+    "keyCharacteristics": [
+      "A lapis navigation rail with a faint girih lattice at its foot. Nav groups are marked by the tile hue of their domain.",
+      "Tile strips: one glazed square per person. The colour carries status, and a count line sits beside it.",
+      "Workflow states are stamped onto records (ENTERED, SUBMITTED, APPROVED) and stay there; they are not toasts.",
+      "Calm white panels on plaster, with weight (not size) carrying rank."
+    ],
+    "rules": [
+      {
+        "name": "The Live Colour Rule",
+        "body": "A tile hue appears only where it reports a real status or count. No tile colour is decoration in the work area.",
+        "section": "colors"
+      },
+      {
+        "name": "The Honest Legend Rule",
+        "body": "A legend lists only the statuses present in the data on screen, using the branch's own configured labels.",
+        "section": "colors"
+      },
+      {
+        "name": "The Weight Not Size Rule",
+        "body": "Distinguish levels with weight and colour before adding a larger size.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do give every person a tile in a strip, including people not yet marked.",
+      "Do put the next action as a labelled button on each waiting item (\"Submit day\", \"Approve\").",
+      "Do keep stamps on the record after the action; the state is history, not a notification."
+    ],
+    "donts": [
+      "Don't use tile hues for decoration, charts or section accents in the work area.",
+      "Don't add shadows to panels or use gradient text.",
+      "Don't hardcode status names in legends; read them from the branch's configuration."
+    ]
+  }
+}

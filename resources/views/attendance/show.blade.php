@@ -20,7 +20,7 @@
                 <h2 class="text-lg font-semibold">{{ $record->employee->employee_code }} · {{ $record->employee->full_name }}</h2>
                 <p class="mt-1 text-sm text-slate-600">{{ $record->employee->branch->name }} · {{ $record->employee->department?->name ?? 'No department' }} · {{ $record->shift->name }} · {{ $record->work_date->format('M j, Y') }}</p>
             </div>
-            <span class="rounded-full bg-hazri-50 px-3 py-1.5 text-sm font-medium text-hazri-800">{{ ucfirst($record->workflow_state) }}</span>
+            <x-stamp :status="$record->workflow_state" class="text-sm" />
         </div>
         <dl class="mt-5 grid gap-4 sm:grid-cols-2">
             <div><dt class="text-xs uppercase tracking-wide text-slate-500">Manual status</dt><dd class="mt-1 font-medium">{{ $record->statusOption->label }}</dd></div>

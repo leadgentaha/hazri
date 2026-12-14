@@ -24,7 +24,7 @@
             <div>
                 <h2 class="font-semibold">{{ $run->branch->name }}</h2>
                 <p class="mt-1 text-sm text-slate-600">{{ $run->period_starts_on->format('M j, Y') }} – {{ $run->period_ends_on->format('M j, Y') }} · {{ $run->items_count }} employee(s)</p>
-                <p class="mt-1 text-sm">Status: <span class="font-semibold capitalize">{{ $run->status }}</span>@if ($run->paid_on) · Paid on {{ $run->paid_on->format('M j, Y') }}@endif</p>
+                <p class="mt-1 text-sm"><x-stamp :status="$run->status" />@if ($run->paid_on) · Paid on {{ $run->paid_on->format('M j, Y') }}@endif</p>
             </div>
             <div class="flex flex-wrap gap-2">
                 @php($me = auth()->user())

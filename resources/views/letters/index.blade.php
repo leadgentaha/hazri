@@ -54,7 +54,7 @@
                                 <td class="py-3 pr-3">{{ $letter->title }}<span class="block text-xs text-slate-500">{{ $letter->document_number }}</span></td>
                                 <td class="py-3 pr-3">{{ $letter->template_name }}{{ $letter->template_version ? ' · v'.$letter->template_version : '' }}</td>
                                 <td class="py-3 pr-3">{{ $letter->issued_on->format('M j, Y') }}</td>
-                                <td class="py-3 pr-3">{{ ucfirst($letter->status) }}</td>
+                                <td class="py-3 pr-3"><x-stamp :status="$letter->status" /></td>
                                 <td class="py-3">
                                     @if ($letter->status === 'issued')
                                         @can('letters.download')

@@ -5,8 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
     <title>@yield('title', 'Dashboard') · {{ config('app.name') }}</title>
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 @php
@@ -26,8 +24,13 @@
         'audit' => '<path d="M12 3.5l7 3v5.5c0 4.2-3 7.4-7 8.5-4-1.1-7-4.3-7-8.5V6.5z"/><path d="M9 12l2 2 4-4"/>',
         'users' => '<circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/><path d="M17.5 3.5l1 1.2 1.5.3-1 1.2.2 1.5-1.7-.6-1.7.6.2-1.5-1-1.2 1.5-.3z"/>',
     ];
+    $pendingCount = $authUser->canAny(['attendance.review', 'attendance.submit', 'leaves.approve', 'advances.approve', 'payroll.review', 'payroll.approve', 'payroll.finalize', 'payroll.mark-paid', 'hiring-budget.approve'])
+        ? app(\App\Support\PendingWork::class)->count($authUser)
+        : 0;
+    // Each area of the app owns one tile hue.
+    $groupHues = ['Time' => 'bg-tile-present', 'People' => 'bg-tile-late', 'Money' => 'bg-tile-leave', 'Settings' => 'bg-hazri-200'];
     $groups = [
-        null => [
+        '' => [
             ['label' => 'Dashboard', 'route' => 'dashboard', 'match' => 'dashboard', 'icon' => 'dashboard', 'show' => true],
             ['label' => 'Approvals', 'route' => 'approvals.index', 'match' => 'approvals.*', 'icon' => 'approvals', 'show' => $authUser->canAny(['attendance.review', 'attendance.submit', 'leaves.approve', 'advances.approve', 'payroll.review', 'payroll.approve', 'payroll.finalize', 'payroll.mark-paid', 'hiring-budget.approve'])],
         ],
@@ -61,27 +64,31 @@
 
     <div data-sidebar-backdrop class="fixed inset-0 z-30 hidden bg-ink/40 lg:hidden"></div>
 
-    <aside data-sidebar id="main-sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-ink text-white lg:z-20">
+    <aside data-sidebar id="main-sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col overflow-hidden bg-hazri-800 text-white lg:z-20">
+        <div class="rail-lattice pointer-events-none absolute inset-x-0 bottom-0 h-72" aria-hidden="true"></div>
         <div class="flex h-16 items-center justify-between px-5">
             <a href="{{ route('dashboard') }}" class="flex items-center gap-3 rounded-lg">
-                <span class="flex size-9 items-center justify-center rounded-lg bg-hazri-600 text-base font-bold">H</span>
+                <span class="grid size-9 grid-cols-2 gap-[3px]" aria-hidden="true">
+                    <span class="tile tile-present"></span><span class="tile tile-late"></span>
+                    <span class="tile bg-white"></span><span class="tile tile-leave"></span>
+                </span>
                 <span class="leading-tight">
-                    <span class="block text-lg font-semibold tracking-tight">Hazri</span>
-                    <span lang="ur" class="block text-xs text-[#8fb0a8]">حاضری</span>
+                    <span class="block text-lg font-bold tracking-tight">Hazri</span>
+                    <span lang="ur" class="block text-xs text-[#9fb1d6]">حاضری</span>
                 </span>
             </a>
-            <button type="button" data-sidebar-close class="rounded-lg p-2 text-[#c9d6d3] hover:bg-white/10 lg:hidden" aria-label="Close menu">
+            <button type="button" data-sidebar-close class="rounded-lg p-2 text-[#dbe3f4] hover:bg-white/10 lg:hidden" aria-label="Close menu">
                 <svg aria-hidden="true" class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg>
             </button>
         </div>
 
-        <nav aria-label="Main navigation" class="flex-1 overflow-y-auto px-3 pb-4">
+        <nav aria-label="Main navigation" class="relative flex-1 overflow-y-auto px-3 pb-4">
             @foreach ($groups as $group => $items)
                 @php($visible = array_filter($items, fn ($item) => $item['show']))
                 @continue($visible === [])
                 <div class="{{ $group ? 'mt-5' : 'mt-1' }}">
                     @if ($group)
-                        <p class="px-3 pb-1.5 text-xs font-medium text-[#8fb0a8]">{{ $group }}</p>
+                        <p class="flex items-center gap-2 px-3 pb-1.5 text-xs font-semibold text-[#9fb1d6]"><span class="size-2 rounded-[2px] {{ $groupHues[$group] ?? 'bg-white/40' }}" aria-hidden="true"></span>{{ $group }}</p>
                     @endif
                     <ul class="space-y-0.5">
                         @foreach ($visible as $item)
@@ -89,6 +96,9 @@
                                 <a href="{{ route($item['route']) }}" class="nav-link" @if (request()->routeIs($item['match'])) aria-current="page" @endif>
                                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $icons[$item['icon']] !!}</svg>
                                     {{ $item['label'] }}
+                                    @if ($item['route'] === 'approvals.index' && $pendingCount > 0)
+                                        <span class="nav-count" aria-label="{{ $pendingCount }} waiting">{{ $pendingCount }}</span>
+                                    @endif
                                 </a>
                             </li>
                         @endforeach
@@ -97,18 +107,18 @@
             @endforeach
         </nav>
 
-        <div class="border-t border-white/10 p-4">
+        <div class="relative border-t border-white/10 p-4">
             <div class="flex items-center gap-3">
-                <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-sm font-semibold" aria-hidden="true">{{ $initials }}</span>
+                <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-sm font-semibold" aria-hidden="true">{{ $initials }}</span>
                 <div class="min-w-0">
                     <p class="truncate text-sm font-medium">{{ $authUser->name }}</p>
-                    <p class="truncate text-xs text-[#8fb0a8]">{{ $roles }}</p>
-                    <a href="{{ route('account.show') }}" class="text-xs font-medium text-[#c9d6d3] underline-offset-2 hover:underline" @if (request()->routeIs('account.*')) aria-current="page" @endif>My account</a>
+                    <p class="truncate text-xs text-[#9fb1d6]">{{ $roles }}</p>
+                    <a href="{{ route('account.show') }}" class="text-xs font-medium text-[#dbe3f4] underline-offset-2 hover:underline" @if (request()->routeIs('account.*')) aria-current="page" @endif>My account</a>
                 </div>
             </div>
             <form method="POST" action="{{ route('logout') }}" class="mt-3">
                 @csrf
-                <button type="submit" class="w-full rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-[#e3ebe9] transition hover:bg-white/10">
+                <button type="submit" class="w-full rounded-lg border border-white/15 px-3 py-2 text-sm font-medium text-[#e8edf8] transition hover:bg-white/10">
                     Sign out
                 </button>
             </form>

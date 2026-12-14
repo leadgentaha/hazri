@@ -82,7 +82,7 @@
             <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div>
                     <h2 class="font-semibold">{{ $run->branch->name }} · {{ $run->period_starts_on->format('M j, Y') }} – {{ $run->period_ends_on->format('M j, Y') }}</h2>
-                    <p class="mt-1 text-sm text-slate-600">{{ $run->items_count }} employee(s) · Status: <span class="font-semibold capitalize">{{ $run->status }}</span></p>
+                    <p class="mt-1 text-sm text-slate-600">{{ $run->items_count }} employee(s) · <x-stamp :status="$run->status" /></p>
                 </div>
                 <a href="{{ route('payroll.runs.show', $run) }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-hazri-800 hover:bg-hazri-50">Open payroll period</a>
             </section>

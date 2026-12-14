@@ -103,7 +103,7 @@
                                         <details class="mt-1 text-xs text-slate-500"><summary class="cursor-pointer">Request reason</summary><p class="mt-1 whitespace-pre-line">{{ $leave->reason }}</p></details>
                                     </td>
                                     <td class="py-3 pr-3">{{ $leave->starts_on->format('M j, Y') }} – {{ $leave->ends_on->format('M j, Y') }}</td>
-                                    <td class="py-3 pr-3">{{ ucfirst($leave->status) }}</td>
+                                    <td class="py-3 pr-3"><x-stamp :status="$leave->status" /></td>
                                     <td class="py-3">
                                         @can('leaves.approve')
                                             @if ($leave->status === 'pending')
@@ -205,7 +205,7 @@
                             <div class="flex flex-wrap justify-between gap-2">
                                 <div>
                                     <h3 class="font-medium">{{ $advance->employee->employee_code }} · {{ $advance->employee->full_name }} — {{ $advance->branch->name }}</h3>
-                                    <p class="mt-1 text-sm text-slate-600">{{ $advance->currency_code }} {{ number_format((float) $advance->requested_amount, 2) }} requested · {{ ucfirst($advance->status) }}</p>
+                                    <p class="mt-1 text-sm text-slate-600">{{ $advance->currency_code }} {{ number_format((float) $advance->requested_amount, 2) }} requested <x-stamp :status="$advance->status" class="ml-1" /></p>
                                     <details class="mt-1 text-xs text-slate-500"><summary class="cursor-pointer">Request reason</summary><p class="mt-1 whitespace-pre-line">{{ $advance->reason }}</p></details>
                                     @if ($advance->approved_amount)<p class="text-sm text-slate-600">{{ $advance->currency_code }} {{ number_format((float) $advance->approved_amount, 2) }} approved</p>@endif
                                 </div>

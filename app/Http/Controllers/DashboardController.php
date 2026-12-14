@@ -3,24 +3,31 @@
 namespace App\Http\Controllers;
 
 use App\Models\AttendanceRecord;
+use App\Models\Branch;
 use App\Models\BranchHoliday;
+use App\Models\BranchPayrollPolicy;
 use App\Models\Candidate;
 use App\Models\Employee;
 use App\Models\EmployeeAdvance;
 use App\Models\EmployeeLeaveRequest;
 use App\Models\HiringBudget;
 use App\Models\PayrollRun;
+use App\Services\Payroll\AttendancePayrollCalculator;
+use App\Support\PendingWork;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request): View
+    /** Tiles drawn per branch before the strip says "and N more". */
+    private const TILE_LIMIT = 120;
+
+    public function __invoke(Request $request, PendingWork $pendingWork, AttendancePayrollCalculator $calculator): View
     {
         $user = $request->user();
         $branchIds = $user->visibleBranchIds();
-        $data = ['user' => $user];
+        $data = ['user' => $user, 'pending' => $pendingWork->sections($user)];
 
         if ($user->can('employees.view')) {
             $employees = Employee::query()->visibleTo($user);
@@ -51,6 +58,7 @@ class DashboardController extends Controller
         }
 
         if ($user->can('attendance.view')) {
+            $data['todayTiles'] = $this->todayTiles($user, $branchIds, $calculator);
             $data['todayAttendance'] = AttendanceRecord::query()
                 ->join('employees', 'employees.id', '=', 'attendance_records.employee_id')
                 ->join('attendance_status_options', 'attendance_status_options.id', '=', 'attendance_records.status_option_id')
@@ -108,5 +116,72 @@ class DashboardController extends Controller
         }
 
         return view('dashboard', $data);
+    }
+
+    /**
+     * Today's attendance per visible branch: one tile per active employee,
+     * coloured from the recorded status. Employees with no record stay
+     * "not marked"; nothing is inferred as absent.
+     *
+     * @param  list<int>  $branchIds
+     * @return list<array{branch: Branch, tiles: list<array{name: string, code: string, kind: string, label: string}>, counts: array<string, int>, labels: array<string, string>, hidden: int}>
+     */
+    private function todayTiles($user, array $branchIds, AttendancePayrollCalculator $calculator): array
+    {
+        $today = today()->toDateString();
+        $strips = [];
+        foreach (Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(['id', 'name']) as $branch) {
+            $employees = Employee::query()->visibleTo($user)
+                ->where('branch_id', $branch->id)->where('status', 'active')->whereNull('archived_at')
+                ->whereDate('joining_date', '<=', $today)
+                ->orderBy('employee_code')->get(['id', 'employee_code', 'full_name']);
+            if ($employees->isEmpty()) {
+                continue;
+            }
+            $shown = $employees->take(self::TILE_LIMIT);
+            $records = AttendanceRecord::query()
+                ->whereIn('employee_id', $shown->pluck('id'))
+                ->whereDate('work_date', $today)
+                ->with(['statusOption:id,code,label', 'shift:id,starts_at,grace_period_minutes'])
+                ->orderBy('check_in')->get()->groupBy('employee_id');
+            $onLeave = EmployeeLeaveRequest::query()->where('status', 'approved')
+                ->whereIn('employee_id', $shown->pluck('id'))
+                ->whereDate('starts_on', '<=', $today)->whereDate('ends_on', '>=', $today)
+                ->pluck('employee_id')->flip();
+            $offCodes = BranchPayrollPolicy::forBranch($branch->id)->offStatusCodes();
+
+            $tiles = [];
+            $labels = [];
+            foreach ($shown as $employee) {
+                $record = $records->get($employee->id)?->first();
+                if ($record) {
+                    $code = strtolower((string) $record->statusOption?->code);
+                    $label = (string) ($record->statusOption?->label ?? 'Recorded');
+                    if (in_array($code, $offCodes, true)) {
+                        $kind = str_contains($code, 'leave') ? 'leave' : 'absent';
+                    } elseif ($calculator->minutesLate($record->check_in, $record->shift?->starts_at, (int) $record->shift?->grace_period_minutes) > 0) {
+                        [$kind, $label] = ['late', 'Late'];
+                    } else {
+                        $kind = $code === 'present' ? 'present' : 'other';
+                    }
+                } elseif ($onLeave->has($employee->id)) {
+                    [$kind, $label] = ['leave', 'On approved leave'];
+                } else {
+                    [$kind, $label] = ['empty', 'Not marked'];
+                }
+                $labels[$kind] ??= $label;
+                $tiles[] = ['name' => $employee->full_name, 'code' => $employee->employee_code, 'kind' => $kind, 'label' => $label];
+            }
+
+            $strips[] = [
+                'branch' => $branch,
+                'tiles' => $tiles,
+                'counts' => collect($tiles)->countBy('kind')->all(),
+                'labels' => $labels,
+                'hidden' => $employees->count() - $shown->count(),
+            ];
+        }
+
+        return $strips;
     }
 }

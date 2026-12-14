@@ -3,10 +3,8 @@
 @section('title', 'Sign in')
 
 @section('content')
-    <section class="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-9">
+    <section>
         <div class="mb-8">
-            <span class="mb-5 flex size-11 items-center justify-center rounded-xl bg-hazri-700 text-lg font-bold text-white">H</span>
-            <p class="text-sm font-medium text-hazri-800">Welcome to Hazri</p>
             <h1 class="mt-1 text-2xl font-semibold tracking-tight">Sign in to your account</h1>
             <p class="mt-2 text-sm leading-6 text-slate-600">Use the account provided by your system administrator.</p>
         </div>

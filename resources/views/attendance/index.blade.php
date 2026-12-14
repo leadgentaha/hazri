@@ -48,9 +48,12 @@
                             <td class="px-5 py-3"><span class="font-medium">{{ $record->employee->employee_code }}</span><br>{{ $record->employee->full_name }}</td>
                             <td class="px-5 py-3">{{ $record->employee->branch->name }}</td>
                             <td class="px-5 py-3">{{ $record->shift->name }}</td>
-                            <td class="px-5 py-3">{{ $record->statusOption->label }}</td>
+                            @php
+                                $statusCode = strtolower((string) $record->statusOption->code);
+                            @endphp
+                            <td class="px-5 py-3"><span class="inline-flex items-center gap-2"><span class="tile size-3.5 {{ str_contains($statusCode, 'leave') ? 'tile-leave' : (str_contains($statusCode, 'absent') ? 'tile-absent' : ($statusCode === 'present' ? 'tile-present' : 'tile-other')) }}" aria-hidden="true"></span>{{ $record->statusOption->label }}</span></td>
                             <td class="px-5 py-3">{{ $record->check_in ? substr($record->check_in, 0, 5) : '—' }} / {{ $record->check_out ? substr($record->check_out, 0, 5) : '—' }}</td>
-                            <td class="px-5 py-3">{{ ucfirst($record->workflow_state) }}</td>
+                            <td class="px-5 py-3"><x-stamp :status="$record->workflow_state" /></td>
                             <td class="px-5 py-3"><a class="font-medium text-hazri-800 underline" href="{{ route('attendance.show', $record) }}">Open</a></td>
                         </tr>
                     @empty

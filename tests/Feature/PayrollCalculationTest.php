@@ -334,7 +334,7 @@ class PayrollCalculationTest extends TestCase
         $this->actingAs($manager)->get(route('dashboard'))
             ->assertOk()
             ->assertSee('On leave in the next 7 days')
-            ->assertSeeInOrder(['Main Employee', 'Casual leave · Dec 14–Dec 15'])
+            ->assertSeeInOrder(['Main Employee', 'Casual leave · 14 Dec–15 Dec'])
             ->assertSee('Quaid Day')
             ->assertDontSee('South only day')
             ->assertDontSee('Weekly off entry');
