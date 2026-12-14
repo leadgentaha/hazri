@@ -31,7 +31,7 @@ class HiringController extends Controller
     {
         $user = $request->user();
         abort_unless($user->can('hiring.view') || $user->can('hiring-budget.view'), 403);
-        $branchIds = $this->visibleBranchIds($user);
+        $branchIds = $user->visibleBranchIds();
 
         $candidateQuery = Candidate::query()->whereIn('branch_id', $branchIds)
             ->with(['branch:id,name', 'department:id,name', 'designation:id,name', 'interviews', 'documents' => fn ($query) => $query->whereNull('archived_at')])
@@ -371,23 +371,14 @@ class HiringController extends Controller
     /**
      * @return array<int>
      */
-    private function visibleBranchIds(User $user): array
-    {
-        if ($user->hasAnyRole(['super-admin', 'hr-admin'])) {
-            return Branch::query()->pluck('id')->all();
-        }
-
-        return $user->branches()->pluck('branches.id')->all();
-    }
-
     private function authorizeBranch(User $user, int $branchId): void
     {
-        abort_unless(in_array($branchId, $this->visibleBranchIds($user), true), 404);
+        abort_unless(in_array($branchId, $user->visibleBranchIds(), true), 404);
     }
 
     private function visibleCandidate(User $user, int $candidateId): Candidate
     {
-        return Candidate::query()->whereIn('branch_id', $this->visibleBranchIds($user))->findOrFail($candidateId);
+        return Candidate::query()->whereIn('branch_id', $user->visibleBranchIds())->findOrFail($candidateId);
     }
 
     private function minorUnits(string|int|float|null $amount): int

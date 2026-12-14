@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AttendanceRecord;
-use App\Models\Branch;
 use App\Models\BranchHoliday;
 use App\Models\Candidate;
 use App\Models\Employee;
@@ -20,9 +19,7 @@ class DashboardController extends Controller
     public function __invoke(Request $request): View
     {
         $user = $request->user();
-        $branchIds = $user->hasAnyRole(['super-admin', 'hr-admin'])
-            ? Branch::query()->pluck('id')->all()
-            : $user->branches()->pluck('branches.id')->all();
+        $branchIds = $user->visibleBranchIds();
         $data = ['user' => $user];
 
         if ($user->can('employees.view')) {

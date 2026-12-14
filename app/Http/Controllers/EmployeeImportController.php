@@ -10,7 +10,6 @@ use App\Models\Designation;
 use App\Models\Employee;
 use App\Models\EmployeeEmploymentEvent;
 use App\Models\EmployeeImportBatch;
-use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -93,7 +92,7 @@ class EmployeeImportController extends Controller
             }
 
             $branches = Branch::query()
-                ->whereIn('id', $this->visibleBranchIds($request->user()))
+                ->whereIn('id', $request->user()->visibleBranchIds())
                 ->where('is_active', true)
                 ->get(['id', 'code'])
                 ->keyBy(fn (Branch $branch): string => strtoupper($branch->code));
@@ -300,7 +299,7 @@ class EmployeeImportController extends Controller
             $employeeData = array_column($batch->payload['valid_rows'], 'employee');
             $branchIds = array_values(array_unique(array_column($employeeData, 'branch_id')));
             abort_unless(
-                array_diff($branchIds, $this->visibleBranchIds($request->user())) === [],
+                array_diff($branchIds, $request->user()->visibleBranchIds()) === [],
                 403,
                 'Your branch access changed after the import preview. Create a new preview.',
             );
@@ -398,15 +397,6 @@ class EmployeeImportController extends Controller
     /**
      * @return list<int>
      */
-    private function visibleBranchIds(User $user): array
-    {
-        if ($user->hasAnyRole(['super-admin', 'hr-admin'])) {
-            return Branch::query()->pluck('id')->all();
-        }
-
-        return $user->branches()->pluck('branches.id')->all();
-    }
-
     private function ownedBatch(Request $request, EmployeeImportBatch $batch): EmployeeImportBatch
     {
         abort_unless($batch->created_by === $request->user()->id, 404);

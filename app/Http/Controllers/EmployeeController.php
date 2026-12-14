@@ -61,7 +61,7 @@ class EmployeeController extends Controller
             'employees' => $employees,
             'branches' => $this->availableBranches($request->user()),
             'departments' => Department::query()
-                ->whereIn('branch_id', $this->visibleBranchIds($request->user()))
+                ->whereIn('branch_id', $request->user()->visibleBranchIds())
                 ->where('is_active', true)
                 ->with('branch:id,name')
                 ->orderBy('name')
@@ -605,19 +605,10 @@ class EmployeeController extends Controller
     /**
      * @return list<int>
      */
-    private function visibleBranchIds(User $user): array
-    {
-        if ($user->hasAnyRole(['super-admin', 'hr-admin'])) {
-            return Branch::query()->pluck('id')->all();
-        }
-
-        return $user->branches()->pluck('branches.id')->all();
-    }
-
     private function availableBranches(User $user)
     {
         return Branch::query()
-            ->whereIn('id', $this->visibleBranchIds($user))
+            ->whereIn('id', $user->visibleBranchIds())
             ->where('is_active', true)
             ->orderBy('name')
             ->get();
@@ -626,7 +617,7 @@ class EmployeeController extends Controller
     private function availableDepartments(User $user)
     {
         return Department::query()
-            ->whereIn('branch_id', $this->visibleBranchIds($user))
+            ->whereIn('branch_id', $user->visibleBranchIds())
             ->where('is_active', true)
             ->with('branch')
             ->orderBy('name')
@@ -635,7 +626,7 @@ class EmployeeController extends Controller
 
     private function authorizeBranch(User $user, int $branchId): void
     {
-        abort_unless(in_array($branchId, $this->visibleBranchIds($user), true), 404);
+        abort_unless(in_array($branchId, $user->visibleBranchIds(), true), 404);
     }
 
     private function validateManager(mixed $managerId, int $branchId, ?Employee $employee): void

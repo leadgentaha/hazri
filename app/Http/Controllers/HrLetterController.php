@@ -3,11 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
-use App\Models\Branch;
 use App\Models\Employee;
 use App\Models\EmployeeLetter;
 use App\Models\HrLetterTemplate;
-use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,7 +35,7 @@ class HrLetterController extends Controller
     {
         abort_unless($request->user()->can('letters.view'), 403);
         $user = $request->user();
-        $branchIds = $this->visibleBranchIds($user);
+        $branchIds = $user->visibleBranchIds();
 
         return view('letters.index', [
             'templates' => HrLetterTemplate::query()->orderBy('name')->orderByDesc('version')->get(),
@@ -263,14 +261,6 @@ class HrLetterController extends Controller
     /**
      * @return array<int>
      */
-    private function visibleBranchIds(User $user): array
-    {
-        if ($user->hasAnyRole(['super-admin', 'hr-admin'])) {
-            return Branch::query()->pluck('id')->all();
-        }
-
-        return $user->branches()->pluck('branches.id')->all();
-    }
 
     /**
      * @param  array<string, mixed>  $properties

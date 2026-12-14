@@ -30,7 +30,7 @@ class PeopleOperationsController extends Controller
         );
 
         $user = $request->user();
-        $branchIds = $this->visibleBranchIds($user);
+        $branchIds = $user->visibleBranchIds();
         $leaveRequests = $user->can('leaves.view')
             ? EmployeeLeaveRequest::query()->whereIn('branch_id', $branchIds)
                 ->with(['employee:id,employee_code,full_name', 'branch:id,name', 'leaveType:id,name'])
@@ -449,26 +449,18 @@ class PeopleOperationsController extends Controller
     /**
      * @return array<int>
      */
-    private function visibleBranchIds(User $user): array
-    {
-        if ($user->hasAnyRole(['super-admin', 'hr-admin'])) {
-            return Branch::query()->pluck('id')->all();
-        }
-
-        return $user->branches()->pluck('branches.id')->all();
-    }
 
     /**
      * @return Collection<int, Branch>
      */
     private function availableBranches(User $user)
     {
-        return Branch::query()->whereIn('id', $this->visibleBranchIds($user))->orderBy('name')->get();
+        return Branch::query()->whereIn('id', $user->visibleBranchIds())->orderBy('name')->get();
     }
 
     private function authorizeBranch(User $user, int $branchId): void
     {
-        abort_unless(in_array($branchId, $this->visibleBranchIds($user), true), 404);
+        abort_unless(in_array($branchId, $user->visibleBranchIds(), true), 404);
     }
 
     private function minorUnits(string|int|float|null $amount): int

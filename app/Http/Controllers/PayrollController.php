@@ -29,7 +29,7 @@ class PayrollController extends Controller
     public function index(Request $request): View
     {
         abort_unless($request->user()->can('payroll.view'), 403);
-        $branchIds = $this->visibleBranchIds($request->user());
+        $branchIds = $request->user()->visibleBranchIds();
 
         $branches = Branch::query()->whereIn('id', $branchIds)->orderBy('name')->get();
 
@@ -565,18 +565,9 @@ class PayrollController extends Controller
             && $request->user()->can('employees.salary.view'), 403);
     }
 
-    private function visibleBranchIds($user): array
-    {
-        if ($user->hasAnyRole(['super-admin', 'hr-admin'])) {
-            return Branch::query()->pluck('id')->all();
-        }
-
-        return $user->branches()->pluck('branches.id')->all();
-    }
-
     private function authorizeBranch(Request $request, int $branchId): void
     {
-        abort_unless(in_array($branchId, $this->visibleBranchIds($request->user()), true), 404);
+        abort_unless(in_array($branchId, $request->user()->visibleBranchIds(), true), 404);
     }
 
     /**

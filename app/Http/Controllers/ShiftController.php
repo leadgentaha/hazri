@@ -25,7 +25,7 @@ class ShiftController extends Controller
 {
     public function index(Request $request): View
     {
-        $branchIds = $this->visibleBranchIds($request->user());
+        $branchIds = $request->user()->visibleBranchIds();
 
         return view('shifts.index', [
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
@@ -171,7 +171,7 @@ class ShiftController extends Controller
             ->whereNull('archived_at')
             ->firstOrFail();
         $shift = Shift::query()
-            ->whereIn('branch_id', $this->visibleBranchIds($request->user()))
+            ->whereIn('branch_id', $request->user()->visibleBranchIds())
             ->where('is_active', true)
             ->findOrFail($data['shift_id']);
         if ($shift->branch_id !== $employee->branch_id
@@ -193,7 +193,7 @@ class ShiftController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
             $shift = Shift::query()
-                ->whereIn('branch_id', $this->visibleBranchIds($request->user()))
+                ->whereIn('branch_id', $request->user()->visibleBranchIds())
                 ->whereKey($shift->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -251,7 +251,7 @@ class ShiftController extends Controller
         DB::transaction(function () use ($request, $assignment, $data): void {
             $assignment = EmployeeShiftAssignment::query()
                 ->whereKey($assignment->id)
-                ->whereHas('shift', fn (Builder $query) => $query->whereIn('branch_id', $this->visibleBranchIds($request->user())))
+                ->whereHas('shift', fn (Builder $query) => $query->whereIn('branch_id', $request->user()->visibleBranchIds()))
                 ->whereHas('employee', fn (Builder $query) => $query->visibleTo($request->user()))
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -276,18 +276,9 @@ class ShiftController extends Controller
     /**
      * @return list<int>
      */
-    private function visibleBranchIds(User $user): array
-    {
-        if ($user->hasAnyRole(['super-admin', 'hr-admin'])) {
-            return Branch::query()->pluck('id')->all();
-        }
-
-        return $user->branches()->pluck('branches.id')->all();
-    }
-
     private function authorizeBranch(User $user, int $branchId): void
     {
-        abort_unless(in_array($branchId, $this->visibleBranchIds($user), true), 404);
+        abort_unless(in_array($branchId, $user->visibleBranchIds(), true), 404);
     }
 
     private function validateShiftDepartment(int $branchId, mixed $departmentId): void

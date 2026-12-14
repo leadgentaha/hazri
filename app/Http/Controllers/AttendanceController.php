@@ -39,7 +39,7 @@ class AttendanceController extends Controller
             'shift_id' => ['nullable', 'integer'],
         ]);
         $date = $filters['date'] ?? today()->format('Y-m-d');
-        $branchIds = $this->visibleBranchIds($request->user());
+        $branchIds = $request->user()->visibleBranchIds();
         $this->authorizeSelectedBranch($request->user(), $filters['branch_id'] ?? null);
         $this->authorizeSelectedShift($request->user(), $filters['shift_id'] ?? null);
         $this->authorizeSelectedDepartment($request->user(), $filters['department_id'] ?? null);
@@ -160,7 +160,7 @@ class AttendanceController extends Controller
             ->whereNull('archived_at')
             ->firstOrFail();
         $shift = Shift::query()
-            ->whereIn('branch_id', $this->visibleBranchIds($request->user()))
+            ->whereIn('branch_id', $request->user()->visibleBranchIds())
             ->where('is_active', true)
             ->findOrFail($data['shift_id']);
         $this->ensureApplicableShift($employee, $shift, $data['work_date']);
@@ -176,7 +176,7 @@ class AttendanceController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
             $shift = Shift::query()
-                ->whereIn('branch_id', $this->visibleBranchIds($request->user()))
+                ->whereIn('branch_id', $request->user()->visibleBranchIds())
                 ->where('is_active', true)
                 ->lockForUpdate()
                 ->findOrFail($shift->id);
@@ -240,7 +240,7 @@ class AttendanceController extends Controller
             $saved = DB::transaction(function () use ($request, $data, $employeeId, $shiftId): bool {
                 $employee = Employee::query()->visibleTo($request->user())->whereKey($employeeId)
                     ->where('status', 'active')->whereNull('archived_at')->lockForUpdate()->first();
-                $shift = Shift::query()->whereIn('branch_id', $this->visibleBranchIds($request->user()))
+                $shift = Shift::query()->whereIn('branch_id', $request->user()->visibleBranchIds())
                     ->where('is_active', true)->lockForUpdate()->find($shiftId);
                 if (! $employee || ! $shift) {
                     return false;
@@ -430,8 +430,8 @@ class AttendanceController extends Controller
                 ->orderBy('employee_id')
                 ->paginate(50)
                 ->withQueryString(),
-            'branches' => Branch::query()->whereIn('id', $this->visibleBranchIds($request->user()))->where('is_active', true)->orderBy('name')->get(),
-            'departments' => Department::query()->whereIn('branch_id', $this->visibleBranchIds($request->user()))->with('branch:id,name')->orderBy('name')->get(),
+            'branches' => Branch::query()->whereIn('id', $request->user()->visibleBranchIds())->where('is_active', true)->orderBy('name')->get(),
+            'departments' => Department::query()->whereIn('branch_id', $request->user()->visibleBranchIds())->with('branch:id,name')->orderBy('name')->get(),
             'filters' => $filters,
         ]);
     }
@@ -631,7 +631,7 @@ class AttendanceController extends Controller
     private function authorizeSelectedBranch(User $user, mixed $branchId): void
     {
         if ($branchId !== null) {
-            abort_unless(in_array((int) $branchId, $this->visibleBranchIds($user), true), 404);
+            abort_unless(in_array((int) $branchId, $user->visibleBranchIds(), true), 404);
         }
     }
 
@@ -656,15 +656,6 @@ class AttendanceController extends Controller
     /**
      * @return list<int>
      */
-    private function visibleBranchIds(User $user): array
-    {
-        if ($user->hasAnyRole(['super-admin', 'hr-admin'])) {
-            return Branch::query()->pluck('id')->all();
-        }
-
-        return $user->branches()->pluck('branches.id')->all();
-    }
-
     private function appendVersion(
         AttendanceRecord $record,
         string $action,
