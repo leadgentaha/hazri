@@ -68,4 +68,20 @@ class OperationsReadinessTest extends TestCase
 
         $this->artisan('hazri:preflight')->expectsOutputToContain('Last backup');
     }
+
+    public function test_heavy_endpoints_are_rate_limited_per_user(): void
+    {
+        $this->seed(RolePermissionSeeder::class);
+        $admin = User::factory()->create();
+        $admin->assignRole('super-admin');
+
+        foreach (range(1, 30) as $attempt) {
+            $this->actingAs($admin)->get(route('employees.export'))->assertOk();
+        }
+        $this->actingAs($admin)->get(route('employees.export'))->assertStatus(429);
+
+        $other = User::factory()->create();
+        $other->assignRole('super-admin');
+        $this->actingAs($other)->get(route('employees.export'))->assertOk();
+    }
 }

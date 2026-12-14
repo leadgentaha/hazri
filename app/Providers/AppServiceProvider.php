@@ -42,6 +42,10 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(3)->by($key);
         });
 
+        // Exports, PDFs, imports and whole-run calculations are the slowest
+        // requests; cap them per user so one account cannot tie up the server.
+        RateLimiter::for('heavy', fn (Request $request): Limit => Limit::perMinute(30)->by('heavy|'.($request->user()?->id ?? $request->ip())));
+
         RateLimiter::for('password-change', fn (Request $request): Limit => Limit::perMinute(5)->by((string) $request->user()?->id));
 
         if (config('app.force_https')) {

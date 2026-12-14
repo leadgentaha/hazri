@@ -114,7 +114,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/', [HrLetterController::class, 'index'])->middleware('can:letters.view')->name('index');
         Route::post('/templates', [HrLetterController::class, 'storeTemplate'])->middleware('can:letters.create')->name('templates.store');
         Route::post('/', [HrLetterController::class, 'issue'])->middleware('can:letters.issue')->name('issue');
-        Route::get('/{letter}/pdf', [HrLetterController::class, 'downloadPdf'])->middleware('can:letters.download')->name('pdf');
+        Route::get('/{letter}/pdf', [HrLetterController::class, 'downloadPdf'])->middleware('throttle:heavy')->middleware('can:letters.download')->name('pdf');
         Route::get('/{letter}/print', [HrLetterController::class, 'print'])->middleware('can:letters.download')->name('print');
         Route::post('/{letter}/revoke', [HrLetterController::class, 'revoke'])->middleware('can:letters.revoke')->name('revoke');
     });
@@ -123,16 +123,16 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/runs/{run}', [PayrollController::class, 'show'])->middleware('can:payroll.view')->name('runs.show');
         Route::post('/runs', [PayrollController::class, 'storeRun'])->middleware('can:payroll.create')->name('runs.store');
         Route::post('/runs/{run}/items', [PayrollController::class, 'storeItem'])->middleware('can:payroll.create')->name('items.store');
-        Route::post('/runs/{run}/items/all', [PayrollController::class, 'storeAllItems'])->middleware('can:payroll.create')->name('items.store-all');
+        Route::post('/runs/{run}/items/all', [PayrollController::class, 'storeAllItems'])->middleware('throttle:heavy')->middleware('can:payroll.create')->name('items.store-all');
         Route::post('/runs/{run}/items/{item}/components', [PayrollController::class, 'storeComponent'])->middleware('can:payroll.create')->name('components.store');
         Route::delete('/runs/{run}/items/{item}/components/{component}', [PayrollController::class, 'deleteComponent'])->middleware('can:payroll.create')->name('components.destroy');
         Route::post('/runs/{run}/items/{item}/adjustments', [PayrollController::class, 'storeAdjustment'])->middleware('can:payroll.create')->name('adjustments.store');
-        Route::post('/runs/{run}/calculate', [PayrollController::class, 'calculateRun'])->middleware('can:payroll.create')->name('runs.calculate');
+        Route::post('/runs/{run}/calculate', [PayrollController::class, 'calculateRun'])->middleware('throttle:heavy')->middleware('can:payroll.create')->name('runs.calculate');
         Route::post('/runs/{run}/items/{item}/advance-deductions', [PayrollController::class, 'storeAdvanceDeduction'])->middleware('can:payroll.create')->name('items.advance-deductions.store');
-        Route::post('/runs/{run}/items/{item}/calculate', [PayrollController::class, 'calculateItem'])->middleware('can:payroll.create')->name('items.calculate');
+        Route::post('/runs/{run}/items/{item}/calculate', [PayrollController::class, 'calculateItem'])->middleware('throttle:heavy')->middleware('can:payroll.create')->name('items.calculate');
         Route::put('/policies/{branch}', [PayrollController::class, 'updatePolicy'])->middleware('can:payroll.policy.manage')->name('policies.update');
         Route::post('/runs/{run}/transition/{action}', [PayrollController::class, 'transition'])->name('runs.transition');
-        Route::get('/runs/{run}/items/{item}/slip', [PayrollController::class, 'slip'])->middleware('can:payroll.print')->name('slip');
+        Route::get('/runs/{run}/items/{item}/slip', [PayrollController::class, 'slip'])->middleware('throttle:heavy')->middleware('can:payroll.print')->name('slip');
     });
     Route::prefix('organization')->name('organization.')->middleware('can:organization.manage')->group(function (): void {
         Route::get('/', [OrganizationController::class, 'index'])->name('index');
@@ -173,19 +173,19 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/reports/monthly', [AttendanceController::class, 'monthly'])
             ->middleware('can:attendance.view')
             ->name('reports.monthly');
-        Route::get('/reports/monthly/export', [AttendanceController::class, 'exportMonthly'])
+        Route::get('/reports/monthly/export', [AttendanceController::class, 'exportMonthly'])->middleware('throttle:heavy')
             ->middleware(['can:attendance.view', 'can:attendance.export'])
             ->name('reports.monthly.export');
-        Route::get('/reports/monthly/print', [AttendanceController::class, 'printMonthly'])
+        Route::get('/reports/monthly/print', [AttendanceController::class, 'printMonthly'])->middleware('throttle:heavy')
             ->middleware(['can:attendance.view', 'can:attendance.print'])
             ->name('reports.monthly.print');
         Route::post('/', [AttendanceController::class, 'store'])
             ->middleware('can:attendance.create')
             ->name('store');
-        Route::post('/mark-present', [AttendanceController::class, 'storePresent'])
+        Route::post('/mark-present', [AttendanceController::class, 'storePresent'])->middleware('throttle:heavy')
             ->middleware('can:attendance.create')
             ->name('present.store');
-        Route::post('/bulk/{action}', [AttendanceController::class, 'bulkTransition'])
+        Route::post('/bulk/{action}', [AttendanceController::class, 'bulkTransition'])->middleware('throttle:heavy')
             ->whereIn('action', ['submit', 'review'])
             ->name('bulk');
         Route::get('/{record}', [AttendanceController::class, 'show'])
@@ -206,7 +206,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     });
     Route::prefix('employees')->name('employees.')->group(function (): void {
         Route::get('/', [EmployeeController::class, 'index'])->middleware('can:employees.view')->name('index');
-        Route::get('/export', [EmployeeController::class, 'export'])
+        Route::get('/export', [EmployeeController::class, 'export'])->middleware('throttle:heavy')
             ->middleware(['can:employees.view', 'can:employees.export'])
             ->name('export');
         Route::get('/import', [EmployeeImportController::class, 'create'])
@@ -215,7 +215,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/import/template', [EmployeeImportController::class, 'template'])
             ->middleware('can:employees.import')
             ->name('imports.template');
-        Route::post('/import/preview', [EmployeeImportController::class, 'preview'])
+        Route::post('/import/preview', [EmployeeImportController::class, 'preview'])->middleware('throttle:heavy')
             ->middleware('can:employees.import')
             ->name('imports.preview');
         Route::get('/import/{batch}', [EmployeeImportController::class, 'show'])
@@ -224,7 +224,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/import/{batch}/errors', [EmployeeImportController::class, 'errors'])
             ->middleware('can:employees.import')
             ->name('imports.errors');
-        Route::post('/import/{batch}/commit', [EmployeeImportController::class, 'commit'])
+        Route::post('/import/{batch}/commit', [EmployeeImportController::class, 'commit'])->middleware('throttle:heavy')
             ->middleware('can:employees.import')
             ->name('imports.commit');
         Route::get('/create', [EmployeeController::class, 'create'])->middleware('can:employees.create')->name('create');
