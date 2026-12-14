@@ -17,7 +17,21 @@
 <body>
     <div class="toolbar"><button type="button" onclick="window.print()">Print</button></div>
     <h1>Attendance report · {{ $month }}</h1>
-    <p>Only recorded manual attendance is shown. No missing or late statuses are inferred.</p>
+    @php($days = fn ($value) => rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.'))
+    <h2>Off days and late arrivals</h2>
+    <p>Worked out with each branch's payroll rules, as payroll Calculate does. Late means check-in after shift start plus grace minutes.</p>
+    <table style="margin-bottom: 1.5rem">
+        <thead><tr><th>Employee ID</th><th>Name</th><th>Branch</th><th>Worked</th><th>Off days</th><th>Allowed</th><th>Beyond allowance</th><th>Late</th><th>Late minutes</th><th>Late days deducted</th><th>Not reviewed</th></tr></thead>
+        <tbody>
+            @forelse ($employees as $employee)
+                @php($o = $outcomes[$employee->id])
+                <tr><td>{{ $employee->employee_code }}</td><td>{{ $employee->full_name }}</td><td>{{ $employee->branch->name }}</td><td>{{ $o['worked_days'] }}</td><td>{{ $o['off_days'] }}</td><td>{{ $days($o['allowed_off_days']) }}</td><td>{{ $days($o['extra_off_days']) }}</td><td>{{ $o['late_count'] }}</td><td>{{ $o['late_minutes'] }}</td><td>{{ $o['late_deduction_enabled'] ? $o['late_deducted_days'] : 'Off' }}</td><td>{{ $o['unreviewed_records'] }}</td></tr>
+            @empty
+                <tr><td colspan="11">No employees in this scope for the month.</td></tr>
+            @endforelse
+        </tbody>
+    </table>
+    <h2>Recorded attendance</h2>
     <table>
         <thead><tr><th>Date</th><th>Employee ID</th><th>Name</th><th>Branch</th><th>Department</th><th>Shift</th><th>Status</th><th>Workflow</th></tr></thead>
         <tbody>

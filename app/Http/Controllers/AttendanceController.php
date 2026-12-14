@@ -11,11 +11,13 @@ use App\Models\AttendanceRecordVersion;
 use App\Models\AttendanceStatusOption;
 use App\Models\AuditLog;
 use App\Models\Branch;
+use App\Models\BranchPayrollPolicy;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\EmployeeShiftAssignment;
 use App\Models\Shift;
 use App\Models\User;
+use App\Services\Payroll\AttendancePayrollCalculator;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -348,7 +350,7 @@ class AttendanceController extends Controller
         return redirect()->route('attendance.show', $record)->with('status', 'Reviewed record reopened for correction.');
     }
 
-    public function monthly(Request $request): View
+    public function monthly(Request $request, AttendancePayrollCalculator $calculator): View
     {
         $filters = $this->validateReportFilters($request);
         $month = $filters['month'] ?? now()->format('Y-m');
@@ -361,9 +363,16 @@ class AttendanceController extends Controller
             ->orderBy('attendance_status_options.label')
             ->get();
 
+        $employees = $this->reportEmployees($request->user(), $filters, $month)
+            ->paginate(25, ['*'], 'employees_page')
+            ->withQueryString();
+        $outcomes = $this->employeeOutcomes($employees->getCollection(), $month, $calculator);
+
         return view('attendance.monthly', [
             'month' => $month,
             'summary' => $summary,
+            'employees' => $employees,
+            'outcomes' => $outcomes,
             'records' => $query->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,code,name', 'statusOption:id,code,label'])
                 ->orderBy('work_date')
                 ->orderBy('employee_id')
@@ -419,7 +428,7 @@ class AttendanceController extends Controller
         }, "attendance-{$month}.csv", ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    public function printMonthly(Request $request): View
+    public function printMonthly(Request $request, AttendancePayrollCalculator $calculator): View
     {
         abort_unless($request->user()->can('attendance.print'), 403);
         $filters = $this->validateReportFilters($request);
@@ -427,8 +436,12 @@ class AttendanceController extends Controller
         $query = $this->monthlyQuery($request->user(), $filters, $month);
         $this->recordExportAudit($request, 'attendance.printed', (clone $query)->count(), $month, $filters);
 
+        $employees = $this->reportEmployees($request->user(), $filters, $month)->get();
+
         return view('attendance.print-monthly', [
             'month' => $month,
+            'employees' => $employees,
+            'outcomes' => $this->employeeOutcomes($employees, $month, $calculator),
             'records' => $query
                 ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,name', 'statusOption:id,code,label'])
                 ->lazyById(500),
@@ -469,6 +482,67 @@ class AttendanceController extends Controller
             ->when($filters['department_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('department_id', $id)))
             ->when($filters['employee_id'] ?? null, fn (Builder $query, int $id) => $query->where('employee_id', $id))
             ->when($filters['shift_id'] ?? null, fn (Builder $query, int $id) => $query->where('shift_id', $id));
+    }
+
+    /**
+     * Employees the monthly off-day/late summary covers: those in scope who were
+     * active and had joined by the month's end, plus anyone with an attendance
+     * record in the month (for example, someone offboarded mid-month).
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    private function reportEmployees(User $user, array $filters, string $month): Builder
+    {
+        $start = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01')->startOfMonth();
+        $end = $start->endOfMonth();
+
+        return Employee::query()
+            ->visibleTo($user)
+            ->with(['branch:id,name', 'department:id,name'])
+            ->when($filters['branch_id'] ?? null, fn (Builder $query, int $id) => $query->where('employees.branch_id', $id))
+            ->when($filters['department_id'] ?? null, fn (Builder $query, int $id) => $query->where('employees.department_id', $id))
+            ->when($filters['employee_id'] ?? null, fn (Builder $query, int $id) => $query->where('employees.id', $id))
+            ->where(fn (Builder $query) => $query
+                ->where(fn (Builder $active) => $active
+                    ->where('employees.status', 'active')
+                    ->whereNull('employees.archived_at')
+                    ->where(fn (Builder $joined) => $joined->whereNull('employees.joining_date')->orWhereDate('employees.joining_date', '<=', $end->toDateString())))
+                ->orWhereHas('attendanceRecords', fn (Builder $records) => $records
+                    ->whereDate('work_date', '>=', $start->toDateString())
+                    ->whereDate('work_date', '<=', $end->toDateString())))
+            ->orderBy('employees.employee_code');
+    }
+
+    /**
+     * Off-day and late outcome per employee, using each branch's payroll rules
+     * so the report matches what payroll Calculate would deduct.
+     *
+     * @param  iterable<Employee>  $employees
+     * @return array<int, array<string, mixed>>
+     */
+    private function employeeOutcomes(iterable $employees, string $month, AttendancePayrollCalculator $calculator): array
+    {
+        $start = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01')->startOfMonth();
+        $end = $start->endOfMonth();
+        $policies = [];
+        $outcomes = [];
+        foreach ($employees as $employee) {
+            $policy = $policies[$employee->branch_id] ??= BranchPayrollPolicy::forBranch($employee->branch_id);
+            $outcome = $calculator->attendanceOutcome($employee, $start, $end, $policy);
+            $allowed = (float) $policy->allowed_off_days_per_month;
+            $lateDays = $policy->late_deduction_enabled && $policy->lates_per_deducted_day > 0
+                ? intdiv($outcome['late_count'], (int) $policy->lates_per_deducted_day)
+                : 0;
+            $outcomes[$employee->id] = [
+                ...$outcome,
+                'allowed_off_days' => $allowed,
+                'extra_off_days' => max(0, $outcome['off_days'] - $allowed),
+                'late_deducted_days' => $lateDays,
+                'late_deduction_enabled' => (bool) $policy->late_deduction_enabled,
+            ];
+        }
+
+        return $outcomes;
     }
 
     private function visibleRecords(User $user): Builder

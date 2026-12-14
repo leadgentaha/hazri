@@ -82,7 +82,8 @@ The owner compared this Laravel Hazri with the desktop Hazri 4.9.3 feature list 
 - **Dependencies:** Phase 3 employees and organization records.
 - **Tasks:** Implement branch-scoped shifts, effective-dated assignments and configurable branch attendance labels. Implement employee/date/shift manual records, unmarked roster visibility without absence inference, entered/submitted/reviewed/returned states, supervisor review/reopen, correction reasons and encrypted version history, duplicate prevention, monthly reports, exports and print views.
 - **Expected deliverables:** Manual attendance workflow and role-scoped daily/monthly reports. Automatic off-day and late counting is now available for payroll using the owner-confirmed branch rules above; overtime is still not calculated.
-- **Added 2026-12-12:** "Mark all present" for the daily roster. **Next:** show off-day and late counts on the monthly attendance report.
+- **Added 2026-12-12:** "Mark all present" for the daily roster.
+- **Added 2026-12-14:** the monthly attendance report and its print view show, per employee, worked days, off days against the allowance, off days beyond it, late count/minutes and late days deducted, computed by the payroll calculator with each branch's rules so the report matches payroll Calculate.
 - **Test strategy:** Duplicate prevention, branch isolation, review permissions, correction history, missing/unmarked records, date/shift edge cases and confirmed attendance rules.
 - **Definition of done:** Manual entries and review/correction actions are auditable, role/branch scoped and covered by tests. Payroll only consumes reviewed attendance according to owner-confirmed rules; payroll consumption is not implemented.
 

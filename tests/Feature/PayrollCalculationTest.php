@@ -281,6 +281,42 @@ class PayrollCalculationTest extends TestCase
         $this->assertSame(0, $calculator->minutesLate(null, '09:00:00', 10));
     }
 
+    public function test_monthly_attendance_report_shows_off_day_and_late_counts(): void
+    {
+        $manager = User::factory()->create();
+        $manager->assignRole('branch-manager');
+        $manager->branches()->attach($this->branch);
+
+        $other = Branch::query()->create(['code' => 'SOUTH', 'name' => 'South Branch', 'is_active' => true]);
+        Employee::query()->create([
+            'employee_code' => 'SOUTH-001',
+            'full_name' => 'Hidden Employee',
+            'joining_date' => '2024-01-15',
+            'employment_type' => 'Full-time',
+            'status' => 'active',
+            'branch_id' => $other->id,
+            'department_id' => Department::query()->create(['branch_id' => $other->id, 'name' => 'Sales', 'is_active' => true])->id,
+            'designation_id' => Designation::query()->firstOrFail()->id,
+        ]);
+
+        // Same scenario as the payroll test: 22 worked, 8 off (4 beyond the 4 allowed), 4 late = 1 day.
+        $this->actingAs($manager)->get(route('attendance.reports.monthly', ['month' => '2026-12']))
+            ->assertOk()
+            ->assertSee('Off days and late arrivals')
+            ->assertSee('MAIN-001 · Main Employee')
+            ->assertSeeInOrder(['MAIN-001 · Main Employee', 'Main Branch', '22', '8', 'of 4 allowed', '4', '4', '(60 min)', '1'])
+            ->assertDontSee('Hidden Employee');
+
+        $this->actingAs($manager)->get(route('attendance.reports.monthly.print', ['month' => '2026-12']))
+            ->assertOk()
+            ->assertSeeInOrder(['MAIN-001', 'Main Employee', 'Main Branch', '22', '8', '4', '4', '4', '60', '1', '0'])
+            ->assertDontSee('Hidden Employee');
+
+        BranchPayrollPolicy::query()->create([...BranchPayrollPolicy::DEFAULTS, 'branch_id' => $this->branch->id, 'late_deduction_enabled' => false]);
+        $this->actingAs($manager)->get(route('attendance.reports.monthly', ['month' => '2026-12']))
+            ->assertOk()->assertSee('>Off</td>', false);
+    }
+
     private function draftRunWithEmployee(): PayrollRun
     {
         $this->actingAs($this->officer)->post(route('payroll.runs.store'), [

@@ -223,6 +223,13 @@
 - Owner ran `php artisan test` on PHP 8.4: **85 passed (703 assertions)**.
 - Added `scripts/deploy-stackcp.sh`: builds a release from the last commit (no-dev Composer, Vite build), uploads with rsync while keeping the server's `.env` and `storage`, runs migrations and `optimize` with the full-path PHP 8.4, and has `--first-install` and `--find-php` modes.
 
+## 2026-12-14 — Off-day and late counts on the monthly attendance report
+
+- Monthly attendance report (`attendance.reports.monthly`) has a new "Off days and late arrivals" table, 25 employees per page (`employees_page`). For each employee: worked days, off days against the allowance (with a breakdown on hover), off days beyond the allowance, late count and minutes, and late days deducted (or "Off" when the branch has late deduction turned off), plus notes for days before joining, paid holidays, uncounted days with no entry and records not yet reviewed.
+- Figures come from `AttendancePayrollCalculator::attendanceOutcome()` with each branch's `BranchPayrollPolicy`, so they match payroll Calculate. Covered employees: active, joined by month end, in the viewer's branch scope and filters, plus anyone with a record in the month. The shift filter does not apply to this table.
+- The print view includes the same table above the record list. CSV export is unchanged.
+- Test: `test_monthly_attendance_report_shows_off_day_and_late_counts` in `PayrollCalculationTest` (also checks branch isolation and the late toggle). Full suite: 86 passed, 713 assertions, on PHP 8.6 locally. Pint now passes (formatted `PayrollController.php`).
+
 ## Current work
 
 - Phase 3 organization and employee workflows are complete, including effective-dated salary/bank history, private photos/documents, employment/offboarding history, branch-scoped CSV import/export and permission-aware print views.

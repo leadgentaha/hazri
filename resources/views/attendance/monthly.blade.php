@@ -20,7 +20,7 @@
 
     <section class="mb-6 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 class="font-semibold">Recorded status counts</h2>
-        <p class="mt-1 text-sm text-slate-600">Counts are grouped by the configured manual category. No absence, late or missed-attendance calculation is inferred.</p>
+        <p class="mt-1 text-sm text-slate-600">Counts of entered records, grouped by the configured category.</p>
         @if ($summary->isEmpty())
             <p class="mt-3 text-sm text-slate-600">No attendance records for this period and scope.</p>
         @else
@@ -28,6 +28,42 @@
                 @foreach ($summary as $item)<div class="rounded-lg bg-slate-50 p-3"><dt class="text-sm text-slate-600">{{ $item->label }} <span class="text-xs">({{ $item->code }})</span></dt><dd class="mt-1 text-xl font-semibold">{{ $item->record_count }}</dd></div>@endforeach
             </dl>
         @endif
+    </section>
+
+    @php($days = fn ($value) => rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.'))
+    <section class="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div class="p-5">
+            <h2 class="font-semibold">Off days and late arrivals</h2>
+            <p class="mt-1 text-sm text-slate-600">Worked out with each branch's payroll rules, the same way payroll Calculate does. Off days are absent/off/leave statuses, approved leave, weekly-off entries and, where the branch counts them, days with no entry. Paid holidays are not off days. Late means check-in after shift start plus grace minutes. The shift filter does not apply here.</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+                <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th class="px-5 py-3">Employee</th><th class="px-5 py-3">Branch</th><th class="px-5 py-3 text-right">Worked</th><th class="px-5 py-3 text-right">Off days</th><th class="px-5 py-3 text-right">Beyond allowance</th><th class="px-5 py-3 text-right">Late</th><th class="px-5 py-3 text-right">Late days deducted</th><th class="px-5 py-3">Notes</th></tr></thead>
+                <tbody class="divide-y divide-slate-100">
+                    @forelse ($employees as $employee)
+                        @php($o = $outcomes[$employee->id])
+                        <tr>
+                            <td class="px-5 py-3">{{ $employee->employee_code }} · {{ $employee->full_name }}</td>
+                            <td class="px-5 py-3">{{ $employee->branch->name }}</td>
+                            <td class="px-5 py-3 text-right">{{ $o['worked_days'] }}</td>
+                            <td class="px-5 py-3 text-right" title="Absent/off {{ $o['marked_off_days'] }}, leave {{ $o['leave_days'] }}, weekly off {{ $o['weekly_off_days'] }}, no entry {{ $o['unmarked_off_days'] }}">{{ $o['off_days'] }} <span class="text-xs text-slate-500">of {{ $days($o['allowed_off_days']) }} allowed</span></td>
+                            <td class="px-5 py-3 text-right {{ $o['extra_off_days'] > 0 ? 'font-semibold text-red-700' : '' }}">{{ $days($o['extra_off_days']) }}</td>
+                            <td class="px-5 py-3 text-right">{{ $o['late_count'] }}@if ($o['late_minutes'] > 0) <span class="text-xs text-slate-500">({{ $o['late_minutes'] }} min)</span>@endif</td>
+                            <td class="px-5 py-3 text-right {{ $o['late_deducted_days'] > 0 ? 'font-semibold text-red-700' : '' }}">{{ $o['late_deduction_enabled'] ? $o['late_deducted_days'] : 'Off' }}</td>
+                            <td class="px-5 py-3 text-xs text-slate-600">
+                                @if ($o['pre_joining_days'] > 0)<div>{{ $o['pre_joining_days'] }} day(s) before joining</div>@endif
+                                @if ($o['holiday_days'] > 0)<div>{{ $o['holiday_days'] }} paid holiday(s)</div>@endif
+                                @if ($o['unmarked_days'] > 0)<div>{{ $o['unmarked_days'] }} day(s) with no entry (not counted)</div>@endif
+                                @if ($o['unreviewed_records'] > 0)<div class="text-amber-700">{{ $o['unreviewed_records'] }} record(s) not yet reviewed</div>@endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="8" class="px-5 py-5 text-slate-600">No employees in this scope for the month.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        <div class="px-5 py-4">{{ $employees->links() }}</div>
     </section>
 
     <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white">
