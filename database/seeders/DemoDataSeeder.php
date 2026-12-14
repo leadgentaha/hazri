@@ -19,7 +19,6 @@ use App\Models\Shift;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -28,8 +27,7 @@ use RuntimeException;
  * database: `php artisan db:seed --class=DemoDataSeeder`. Refuses to run in
  * production or when employees already exist, so real data is never mixed in.
  *
- * The demo super-admin's password comes from DEMO_ADMIN_PASSWORD, or a random
- * one is generated and printed once.
+ * Sign in with the fixed test admin from TestAdminSeeder.
  */
 class DemoDataSeeder extends Seeder
 {
@@ -42,20 +40,8 @@ class DemoDataSeeder extends Seeder
             throw new RuntimeException('Demo data is only seeded into an empty database.');
         }
 
-        $this->call(RolePermissionSeeder::class);
-
-        $password = (string) (env('DEMO_ADMIN_PASSWORD') ?: Str::password(16, symbols: false));
-        $admin = User::query()->create([
-            'name' => 'Demo Admin',
-            'email' => 'admin@demo.test',
-            'password' => Hash::make($password),
-            'is_active' => true,
-        ]);
-        $admin->assignRole('super-admin');
-        $this->command?->info('Demo super-admin: admin@demo.test');
-        if (! env('DEMO_ADMIN_PASSWORD')) {
-            $this->command?->warn("Generated password: {$password}");
-        }
+        $this->call(TestAdminSeeder::class);
+        $admin = User::query()->where('email', TestAdminSeeder::EMAIL)->firstOrFail();
 
         $designations = collect(['Officer', 'Supervisor', 'Accountant', 'Sales Associate'])
             ->map(fn ($name) => Designation::query()->create(['name' => $name, 'is_active' => true]));

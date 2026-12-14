@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\RolePermissionSeeder;
+use Database\Seeders\TestAdminSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -74,5 +76,19 @@ class AuthenticationTest extends TestCase
 
         $response->assertRedirect(route('login'));
         $this->assertGuest();
+    }
+
+    public function test_default_seed_creates_the_fixed_test_admin_who_can_sign_in(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(TestAdminSeeder::class);
+
+        $this->assertSame(1, User::query()->where('email', TestAdminSeeder::EMAIL)->count());
+
+        $this->post(route('login.store'), [
+            'email' => TestAdminSeeder::EMAIL,
+            'password' => TestAdminSeeder::PASSWORD,
+        ])->assertRedirect(route('dashboard'));
+        $this->assertTrue(auth()->user()->hasRole('super-admin'));
     }
 }

@@ -283,3 +283,8 @@ The commands work in interactive zsh after adding Homebrew's shell environment. 
 3. Obtain owner-approved leave-balance/accrual, advance eligibility, overtime and tax/statutory policy before implementing any corresponding calculations.
 4. Complete Phase 9 with realistic-scale query/performance checks, accessibility review and an actual backup restore test; do not claim those checks without evidence.
 5. Keep ZKTeco/device integration deferred unless the owner reactivates Phase 5 with device/network details. Production deployment remains gated by the host-specific checks in `deployment.md`.
+
+## 2026-12-14 — Fixed test login
+
+- `TestAdminSeeder` creates one fixed super-admin for testing (`admin@hazri.test` / `Hazri@12345`) and runs with `php artisan migrate --seed` outside production. `DemoDataSeeder` uses the same login.
+- Fixed `php artisan db:seed`: three permissions were listed twice in `RolePermissionSeeder`, which made the default seed fail with a unique-constraint error.
