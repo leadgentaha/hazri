@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\AccountController;
+use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
@@ -42,6 +44,13 @@ Route::middleware('guest')->group(function (): void {
 });
 
 Route::middleware(['auth', 'active-user'])->group(function (): void {
+    Route::get('/account', [AccountController::class, 'show'])->name('account.show');
+    Route::get('/admin/audit', [AuditLogController::class, 'index'])
+        ->middleware('can:audit.view')
+        ->name('admin.audit.index');
+    Route::put('/account/password', [AccountController::class, 'updatePassword'])
+        ->middleware('throttle:password-change')
+        ->name('account.password.update');
     Route::get('/dashboard', DashboardController::class)
         ->middleware('can:dashboard.view')
         ->name('dashboard');

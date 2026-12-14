@@ -42,6 +42,8 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(3)->by($key);
         });
 
+        RateLimiter::for('password-change', fn (Request $request): Limit => Limit::perMinute(5)->by((string) $request->user()?->id));
+
         if (config('app.force_https')) {
             URL::forceScheme('https');
         }

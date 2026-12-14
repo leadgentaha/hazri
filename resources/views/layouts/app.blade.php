@@ -21,6 +21,7 @@
         'leave' => '<path d="M4 20.5h16M6 20.5V11l6-4.5 6 4.5v9.5"/><path d="M10 20.5v-5h4v5"/>',
         'payroll' => '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>',
         'organization' => '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-4h4v4"/>',
+        'audit' => '<path d="M12 3.5l7 3v5.5c0 4.2-3 7.4-7 8.5-4-1.1-7-4.3-7-8.5V6.5z"/><path d="M9 12l2 2 4-4"/>',
         'users' => '<circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/><path d="M17.5 3.5l1 1.2 1.5.3-1 1.2.2 1.5-1.7-.6-1.7.6.2-1.5-1-1.2 1.5-.3z"/>',
     ];
     $groups = [
@@ -43,6 +44,7 @@
         'Settings' => [
             ['label' => 'Organization', 'route' => 'organization.index', 'match' => 'organization.*', 'icon' => 'organization', 'show' => $authUser->can('organization.manage')],
             ['label' => 'User management', 'route' => 'admin.users.index', 'match' => 'admin.users.*', 'icon' => 'users', 'show' => $authUser->can('users.view')],
+            ['label' => 'Audit log', 'route' => 'admin.audit.index', 'match' => 'admin.audit.*', 'icon' => 'audit', 'show' => $authUser->can('audit.view')],
         ],
     ];
     $initials = collect(preg_split('/\s+/', trim($authUser->name)))->filter()->take(2)->map(fn ($part) => mb_strtoupper(mb_substr($part, 0, 1)))->join('');
@@ -97,6 +99,7 @@
                 <div class="min-w-0">
                     <p class="truncate text-sm font-medium">{{ $authUser->name }}</p>
                     <p class="truncate text-xs text-[#8fb0a8]">{{ $roles }}</p>
+                    <a href="{{ route('account.show') }}" class="text-xs font-medium text-[#c9d6d3] underline-offset-2 hover:underline" @if (request()->routeIs('account.*')) aria-current="page" @endif>My account</a>
                 </div>
             </div>
             <form method="POST" action="{{ route('logout') }}" class="mt-3">
