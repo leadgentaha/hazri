@@ -180,6 +180,7 @@ Each phase ships on its own, passes `php artisan test` and Pint, and keeps exist
 1. **Foundation**: `<x-toast>`, `Toast` helper, confirm modal, inline field errors; remove both amber paragraphs; fix the "÷ 30" text so it uses the saved divisor.
    **Done.** Payroll pages use toasts. Other pages keep their own `session('status')` boxes until they are moved over, so no message shows twice.
 2. **Periods index**: table with search, filters and sort; New-period drawer with month picker; rules moved to `/payroll/rules` with status checkboxes and a live preview line.
+   **Done.** Net pay shows the currency code, and says "Mixed currencies" when a period's lines use more than one, instead of adding them together. Rule codes saved on a branch that no attendance status uses any more stay visible as "not in use", so saving the rules never drops them silently.
 3. **Period page**: stepper, totals strip, warnings line, items table with filters; row drawer replacing the inline cards; "Pick employees" multi-select.
 4. **Bulk**: selection model, sticky bar, bulk recalculate, adjust, remove and export endpoints; structured batch results.
 5. **Export**: openspout, CSV and XLSX for a run, the periods list and a selection; formula-injection guard; audit entry.

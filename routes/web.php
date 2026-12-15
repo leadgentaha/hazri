@@ -120,6 +120,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     });
     Route::prefix('payroll')->name('payroll.')->group(function (): void {
         Route::get('/', [PayrollController::class, 'index'])->middleware('can:payroll.view')->name('index');
+        Route::get('/rules', [PayrollController::class, 'rules'])->middleware('can:payroll.view')->name('rules');
         Route::get('/runs/{run}', [PayrollController::class, 'show'])->middleware('can:payroll.view')->name('runs.show');
         Route::post('/runs', [PayrollController::class, 'storeRun'])->middleware('can:payroll.create')->name('runs.store');
         Route::post('/runs/{run}/items', [PayrollController::class, 'storeItem'])->middleware('can:payroll.create')->name('items.store');

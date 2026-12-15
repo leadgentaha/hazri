@@ -321,8 +321,8 @@ class PayrollCalculationTest extends TestCase
         $this->assertSame('absent,off', $policy->off_status_codes);
         $this->assertDatabaseHas('audit_logs', ['event' => 'payroll.policy_updated', 'subject_id' => $policy->id]);
 
-        $this->actingAs($admin)->get(route('payroll.index'))->assertOk()->assertSee('Save rules');
-        $this->actingAs($this->officer)->get(route('payroll.index'))->assertOk()->assertDontSee('Save rules');
+        $this->actingAs($admin)->get(route('payroll.rules'))->assertOk()->assertSee('Save rules');
+        $this->actingAs($this->officer)->get(route('payroll.rules'))->assertOk()->assertDontSee('Save rules');
     }
 
     public function test_advance_deduction_is_recorded_as_a_repayment_when_payroll_is_finalized(): void

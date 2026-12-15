@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AttendanceStatusOption;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\BranchPayrollPolicy;
@@ -17,8 +18,10 @@ use App\Models\PayrollRun;
 use App\Services\Payroll\AttendancePayrollCalculator;
 use App\Support\Toast;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -40,23 +43,73 @@ class PayrollController extends Controller
         'name.required' => 'Enter a reason, e.g. Bonus.',
         'reason.required' => 'Enter a reason for this adjustment.',
         'period_ends_on.after_or_equal' => 'The end date must be on or after the start date.',
+        'period_month.required' => 'Choose the month this payroll covers.',
+        'period_starts_on.required' => 'Choose the first day of the period.',
+        'period_ends_on.required' => 'Choose the last day of the period.',
     ];
+
+    /** Statuses a payroll period moves through, in order. */
+    public const STATUSES = ['draft', 'reviewed', 'approved', 'finalized', 'paid'];
 
     public function index(Request $request): View
     {
         abort_unless($request->user()->can('payroll.view'), 403);
         $branchIds = $request->user()->visibleBranchIds();
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'branch_id' => ['nullable', 'integer'],
+            'status' => ['nullable', Rule::in(self::STATUSES)],
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'sort' => ['nullable', Rule::in(['newest', 'oldest', 'net'])],
+        ]);
+        $canSeeSalary = $request->user()->can('employees.salary.view');
+        $sort = ($filters['sort'] ?? 'newest') === 'net' && ! $canSeeSalary ? 'newest' : ($filters['sort'] ?? 'newest');
 
-        $branches = Branch::query()->whereIn('id', $branchIds)->orderBy('name')->get();
+        $branches = Branch::query()->whereIn('id', $branchIds)->orderBy('name')->get(['id', 'name', 'code']);
+        $runs = PayrollRun::query()->whereIn('payroll_runs.branch_id', $branchIds)
+            ->with('branch:id,name,code')
+            ->withCount(['items', 'items as uncalculated_count' => fn ($query) => $query->whereNull('calculation_snapshot')])
+            ->when($canSeeSalary, fn ($query) => $query->withSum('items', 'net_total')
+                ->withMin('items', 'currency_code')->withMax('items', 'currency_code'))
+            ->when($filters['branch_id'] ?? null, fn ($query, $branchId) => $query->where('payroll_runs.branch_id', $branchId))
+            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($filters['year'] ?? null, fn ($query, $year) => $query->whereYear('period_starts_on', $year))
+            ->when(trim((string) ($filters['search'] ?? '')), function ($query, string $search): void {
+                $query->whereHas('branch', fn ($branch) => $branch->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%"));
+            });
+        match ($sort) {
+            'oldest' => $runs->orderBy('period_starts_on')->orderBy('id'),
+            'net' => $runs->orderByDesc('items_sum_net_total')->orderByDesc('period_starts_on'),
+            default => $runs->orderByDesc('period_starts_on')->orderByDesc('id'),
+        };
 
         return view('payroll.index', [
+            'branches' => $branches,
+            'runs' => $runs->paginate(20)->withQueryString(),
+            'filters' => [...$filters, 'sort' => $sort],
+            'years' => PayrollRun::query()->whereIn('branch_id', $branchIds)
+                ->pluck('period_starts_on')->map(fn ($date) => $date->year)->unique()->sortDesc()->values(),
+            'canSeeSalary' => $canSeeSalary,
+            'suggestedMonth' => now()->format('Y-m'),
+        ]);
+    }
+
+    public function rules(Request $request): View
+    {
+        abort_unless($request->user()->can('payroll.view'), 403);
+        $branches = Branch::query()->whereIn('id', $request->user()->visibleBranchIds())->orderBy('name')->get();
+
+        return view('payroll.rules', [
             'branches' => $branches,
             'policies' => $branches->mapWithKeys(fn (Branch $branch) => [
                 $branch->id => BranchPayrollPolicy::forBranch($branch->id),
             ]),
-            'runs' => PayrollRun::query()->whereIn('branch_id', $branchIds)
-                ->with('branch:id,name')
-                ->withCount('items')->orderByDesc('period_starts_on')->paginate(15),
+            'statusOptions' => AttendanceStatusOption::query()
+                ->whereIn('branch_id', $branches->pluck('id'))
+                ->where('is_active', true)
+                ->orderBy('label')
+                ->get(['id', 'branch_id', 'code', 'label'])
+                ->groupBy('branch_id'),
         ]);
     }
 
@@ -97,11 +150,20 @@ class PayrollController extends Controller
     public function storeRun(Request $request): RedirectResponse
     {
         $this->authorizePayrollManagement($request);
+        $wholeMonth = $request->input('range', 'custom') === 'month';
         $data = $request->validate([
             'branch_id' => ['required', 'integer', 'exists:branches,id'],
-            'period_starts_on' => ['required', 'date_format:Y-m-d'],
-            'period_ends_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:period_starts_on'],
+            'range' => ['nullable', Rule::in(['month', 'custom'])],
+            'period_month' => [Rule::requiredIf($wholeMonth), 'nullable', 'date_format:Y-m'],
+            'period_starts_on' => [Rule::requiredIf(! $wholeMonth), 'nullable', 'date_format:Y-m-d'],
+            'period_ends_on' => [Rule::requiredIf(! $wholeMonth), 'nullable', 'date_format:Y-m-d', 'after_or_equal:period_starts_on'],
         ], self::MESSAGES);
+        if ($wholeMonth) {
+            $month = CarbonImmutable::createFromFormat('!Y-m', $data['period_month']);
+            $data['period_starts_on'] = $month->startOfMonth()->toDateString();
+            $data['period_ends_on'] = $month->endOfMonth()->toDateString();
+        }
+        $data = Arr::only($data, ['branch_id', 'period_starts_on', 'period_ends_on']);
         $this->authorizeBranch($request, (int) $data['branch_id']);
         $run = DB::transaction(function () use ($data, $request): PayrollRun {
             Branch::query()->lockForUpdate()->findOrFail($data['branch_id']);
@@ -109,7 +171,7 @@ class PayrollController extends Controller
                 ->whereDate('period_starts_on', $data['period_starts_on'])
                 ->whereDate('period_ends_on', $data['period_ends_on'])->exists()) {
                 throw ValidationException::withMessages([
-                    'period_starts_on' => 'A payroll period with these dates already exists for this branch.',
+                    $request->input('range') === 'month' ? 'period_month' : 'period_starts_on' => 'A payroll period with these dates already exists for this branch.',
                 ]);
             }
             $run = PayrollRun::query()->create([
@@ -481,6 +543,10 @@ class PayrollController extends Controller
     {
         abort_unless($request->user()->can('payroll.policy.manage'), 403);
         $this->authorizeBranch($request, (int) $branch->id);
+        // The rules page sends status codes as checkboxes; older clients send one comma-separated string.
+        if (is_array($request->input('off_status_codes'))) {
+            $request->merge(['off_status_codes' => implode(',', array_filter(array_map('strval', $request->input('off_status_codes'))))]);
+        }
         $data = $request->validateWithBag('policy'.$branch->id, [
             'off_status_codes' => ['nullable', 'string', 'max:120', 'regex:/^\s*[A-Za-z0-9_-]+(\s*,\s*[A-Za-z0-9_-]+)*\s*$/'],
             'lates_per_deducted_day' => ['required', 'integer', 'min:1', 'max:31'],

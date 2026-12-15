@@ -142,3 +142,102 @@ window.addEventListener('pageshow', (event) => {
 
 // Move focus to the first invalid field after a failed save.
 document.querySelector('[aria-invalid="true"]')?.focus({ preventScroll: false });
+
+// Side drawers and other <dialog data-dialog> panels.
+document.querySelectorAll('[data-dialog-open]').forEach((button) => {
+    button.addEventListener('click', () => {
+        const dialog = document.getElementById(button.dataset.dialogOpen);
+        dialog?.showModal();
+        dialog?.querySelector('select, input:not([type="hidden"]), textarea')?.focus();
+    });
+});
+document.querySelectorAll('dialog[data-dialog]').forEach((dialog) => {
+    dialog.querySelectorAll('[data-dialog-close]').forEach((button) => button.addEventListener('click', () => dialog.close()));
+    // Clicking the dimmed backdrop (the dialog element itself, outside its content) closes it.
+    dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) {
+            dialog.close();
+        }
+    });
+    if (dialog.dataset.openOnLoad !== undefined) {
+        dialog.showModal();
+        (dialog.querySelector('[aria-invalid="true"]') ?? dialog.querySelector('select, input'))?.focus();
+    }
+});
+
+// New payroll period: whole month or custom dates.
+document.querySelectorAll('[data-period-form]').forEach((form) => {
+    const panels = form.querySelectorAll('[data-range-panel]');
+    const month = form.querySelector('input[name="period_month"]');
+    const summary = form.querySelector('[data-month-summary]');
+    const showRange = () => {
+        const range = form.querySelector('[data-range]:checked')?.value ?? 'month';
+        panels.forEach((panel) => {
+            const active = panel.dataset.rangePanel === range;
+            panel.hidden = !active;
+            panel.querySelectorAll('input').forEach((input) => {
+                input.required = active;
+            });
+        });
+    };
+    const describeMonth = () => {
+        if (!month || !summary) {
+            return;
+        }
+        const [year, monthNumber] = month.value.split('-').map(Number);
+        if (!year || !monthNumber) {
+            summary.textContent = '';
+            return;
+        }
+        const last = new Date(year, monthNumber, 0);
+        const name = last.toLocaleString('en-GB', { month: 'long' });
+        summary.textContent = `1 ${name} – ${last.getDate()} ${name} ${year} · ${last.getDate()} days`;
+    };
+    form.querySelectorAll('[data-range]').forEach((radio) => radio.addEventListener('change', showRange));
+    month?.addEventListener('input', describeMonth);
+    showRange();
+    describeMonth();
+});
+
+// Filter bars apply on change; the search box waits for a pause in typing.
+document.querySelectorAll('form[data-auto-submit]').forEach((form) => {
+    let timer;
+    form.querySelectorAll('select').forEach((select) => select.addEventListener('change', () => form.requestSubmit()));
+    form.querySelectorAll('input[type="search"]').forEach((input) => {
+        input.addEventListener('input', () => {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => form.requestSubmit(), 400);
+        });
+    });
+});
+
+// Keep the cursor in the search box after a filtered reload.
+const activeSearch = document.querySelector('form[data-auto-submit] input[type="search"]');
+if (activeSearch && activeSearch.value && new URLSearchParams(window.location.search).has('search')) {
+    activeSearch.focus();
+    activeSearch.setSelectionRange(activeSearch.value.length, activeSearch.value.length);
+}
+
+// Payroll rules: keep the one-line summary in step with the form.
+document.querySelectorAll('form[data-rule-form]').forEach((form) => {
+    const preview = form.querySelector('[data-rule-preview]');
+    const get = (name) => form.querySelector(`[data-rule="${name}"]`);
+    const trimDays = (value) => String(value).trim().replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+    const update = () => {
+        const lates = get('lates');
+        lates.disabled = !get('late-on').checked;
+        preview.textContent = [
+            `Day rate = basic ÷ ${get('divisor').value || '?'}`,
+            `${trimDays(get('allowed').value || '?')} off day(s) a month allowed`,
+            get('late-on').checked ? `every ${lates.value || '?'} late arrival(s) deduct 1 day` : 'no late deduction',
+            get('no-entry').checked ? 'a day with no entry counts as an off day' : 'a day with no entry is only flagged',
+        ].join(' · ');
+    };
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    // A disabled field is not posted; re-enable it so the saved number is kept.
+    form.addEventListener('submit', () => {
+        get('lates').disabled = false;
+    });
+    update();
+});

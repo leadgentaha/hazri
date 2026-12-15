@@ -77,7 +77,7 @@
                 {{ $days($policy->allowed_off_days_per_month) }} off day(s) a month allowed ·
                 late deduction {{ $policy->late_deduction_enabled ? 'on, every '.$policy->lates_per_deducted_day.' late(s) = 1 day' : 'off' }} ·
                 a day with no entry {{ $policy->auto_absent_enabled ? 'counts as an off day' : 'is only flagged' }}
-                @if ($me->can('payroll.policy.manage')) · <a href="{{ route('payroll.index') }}#rules" class="text-hazri-800 underline">Edit rules</a>@endif
+                @if ($me->can('payroll.policy.manage')) · <a href="{{ route('payroll.rules') }}#rules-{{ $run->branch_id }}" class="text-hazri-800 underline">Edit rules</a>@endif
             </p>
         </section>
 
