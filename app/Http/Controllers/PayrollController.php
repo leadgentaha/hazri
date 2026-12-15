@@ -6,6 +6,7 @@ use App\Models\AttendanceStatusOption;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\BranchPayrollPolicy;
+use App\Models\Department;
 use App\Models\Employee;
 use App\Models\EmployeeAdvance;
 use App\Models\EmployeeAdvanceRepayment;
@@ -15,13 +16,18 @@ use App\Models\PayrollComponent;
 use App\Models\PayrollEvent;
 use App\Models\PayrollItem;
 use App\Models\PayrollRun;
+use App\Models\User;
 use App\Services\Payroll\AttendancePayrollCalculator;
 use App\Support\Toast;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -113,16 +119,53 @@ class PayrollController extends Controller
         ]);
     }
 
+    /** Filters for the employee lines of one period. */
+    public const ITEM_STATES = [
+        'uncalculated' => 'Not calculated',
+        'calculated' => 'Calculated',
+        'warnings' => 'Has warnings',
+        'manual' => 'Has manual lines',
+        'advance' => 'Has advance deduction',
+        'no_salary' => 'No salary record',
+    ];
+
+    public const ITEM_SORTS = [
+        'added' => 'Order added',
+        'name' => 'Name',
+        'net' => 'Net pay, highest first',
+        'deductions' => 'Deductions, highest first',
+        'off_days' => 'Off days, most first',
+    ];
+
     public function show(Request $request, PayrollRun $run): View
     {
         abort_unless($request->user()->can('payroll.view') && $request->user()->can('employees.salary.view'), 403);
         $run = $this->visibleRun($request, $run)->load('branch:id,name')->loadCount('items');
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'department_id' => ['nullable', 'integer'],
+            'state' => ['nullable', Rule::in(array_keys(self::ITEM_STATES))],
+            'sort' => ['nullable', Rule::in(array_keys(self::ITEM_SORTS))],
+        ]);
+        $filters['sort'] ??= 'added';
 
-        $items = $run->items()->with([
-            'employee:id,employee_code,full_name',
+        // Snapshots are encrypted, so filtering and sorting happen on a small
+        // in-memory index of the period's lines rather than in SQL.
+        $index = $this->itemIndex($run);
+        $ids = $this->filterItemIds($index, $filters, $run);
+        $page = max(1, (int) $request->query('page', 1));
+        $pageIds = $ids->forPage($page, self::ITEMS_PER_PAGE)->values();
+        $pageItems = PayrollItem::query()->whereIn('id', $pageIds)->with([
+            'employee:id,employee_code,full_name,department_id',
+            'employee.department:id,name',
             'components',
             'adjustments',
-        ])->orderBy('id')->paginate(self::ITEMS_PER_PAGE);
+        ])->get()->sortBy(fn (PayrollItem $item) => $pageIds->search($item->id))->values();
+        $items = new LengthAwarePaginator($pageItems, $ids->count(), self::ITEMS_PER_PAGE, $page, [
+            'path' => $request->url(),
+            'query' => $request->query(),
+        ]);
+
         $openAdvances = $run->status === 'draft'
             ? EmployeeAdvance::query()
                 ->whereIn('employee_id', $items->getCollection()->pluck('employee_id'))
@@ -139,12 +182,192 @@ class PayrollController extends Controller
                 ->groupBy('employee_id')
             : collect();
 
+        $totals = $run->items()->toBase()
+            ->selectRaw('COALESCE(SUM(earnings_total), 0) as earnings, COALESCE(SUM(deductions_total), 0) as deductions, COALESCE(SUM(net_total), 0) as net')
+            ->selectRaw('MIN(currency_code) as min_currency, MAX(currency_code) as max_currency')
+            ->first();
+
         return view('payroll.show', [
             'run' => $run,
             'policy' => BranchPayrollPolicy::forBranch((int) $run->branch_id),
             'items' => $items,
             'openAdvances' => $openAdvances,
+            'filters' => $filters,
+            'totals' => $totals,
+            'checks' => $this->runChecks($index),
+            'steps' => $this->workflowSteps($run),
+            'departments' => Department::query()->where('branch_id', $run->branch_id)->orderBy('name')->get(['id', 'name']),
+            'eligible' => $run->status === 'draft' && $request->user()->can('payroll.create')
+                ? $this->eligibleEmployeesWithSalaryFlag($request, $run)
+                : collect(),
         ]);
+    }
+
+    /**
+     * One decrypted summary per employee line of the period.
+     *
+     * @return Collection<int, array{id: int, name: string, code: string, current_name: string, current_code: string, department_id: ?int, net: float, deductions: float, off_days: float, calculated: bool, warning: bool, unreviewed: bool, unmarked: bool, future: bool, no_salary: bool}>
+     */
+    private function itemIndex(PayrollRun $run): Collection
+    {
+        $index = collect();
+        $run->items()->with('employee:id,employee_code,full_name,department_id')
+            ->select(['id', 'payroll_run_id', 'employee_id', 'employee_snapshot', 'calculation_snapshot', 'salary_snapshot', 'net_total', 'deductions_total'])
+            ->chunkById(500, function ($items) use ($index): void {
+                foreach ($items as $item) {
+                    $summary = $item->calculation_snapshot;
+                    $row = [
+                        'id' => $item->id,
+                        'name' => (string) ($item->employee_snapshot['full_name'] ?? $item->employee?->full_name ?? ''),
+                        'code' => (string) ($item->employee_snapshot['employee_code'] ?? $item->employee?->employee_code ?? ''),
+                        'current_name' => (string) ($item->employee?->full_name ?? ''),
+                        'current_code' => (string) ($item->employee?->employee_code ?? ''),
+                        'department_id' => $item->employee?->department_id,
+                        'net' => (float) $item->net_total,
+                        'deductions' => (float) $item->deductions_total,
+                        'off_days' => (float) ($summary['off_days'] ?? -1),
+                        'calculated' => (bool) $summary,
+                        'unreviewed' => ($summary['unreviewed_records'] ?? 0) > 0,
+                        'unmarked' => ($summary['unmarked_days'] ?? 0) > 0,
+                        'future' => ($summary['future_days'] ?? 0) > 0,
+                        'no_salary' => $item->salary_snapshot === null,
+                    ];
+                    $row['warning'] = $row['unreviewed'] || $row['unmarked'] || $row['future'];
+                    $index->put($item->id, $row);
+                }
+            });
+
+        return $index;
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $index
+     * @param  array<string, mixed>  $filters
+     * @return Collection<int, int> item ids in display order
+     */
+    private function filterItemIds(Collection $index, array $filters, PayrollRun $run): Collection
+    {
+        $rows = $index->values();
+        $search = mb_strtolower(trim((string) ($filters['search'] ?? '')));
+        if ($search !== '') {
+            $rows = $rows->filter(fn (array $row) => collect([$row['name'], $row['code'], $row['current_name'], $row['current_code']])
+                ->contains(fn (string $value) => str_contains(mb_strtolower($value), $search)));
+        }
+        if (! empty($filters['department_id'])) {
+            $rows = $rows->where('department_id', (int) $filters['department_id']);
+        }
+        $state = $filters['state'] ?? null;
+        if (in_array($state, ['manual', 'advance'], true)) {
+            $withLines = PayrollComponent::query()
+                ->whereIn('payroll_item_id', $run->items()->select('id'))
+                ->when($state === 'manual', fn ($query) => $query->where('source', 'manual'))
+                ->when($state === 'advance', fn ($query) => $query->where('source', 'like', 'advance:%'))
+                ->distinct()->pluck('payroll_item_id')->flip();
+            $rows = $rows->filter(fn (array $row) => $withLines->has($row['id']));
+        }
+        $rows = match ($state) {
+            'uncalculated' => $rows->where('calculated', false),
+            'calculated' => $rows->where('calculated', true),
+            'warnings' => $rows->where('warning', true),
+            'no_salary' => $rows->where('no_salary', true),
+            default => $rows,
+        };
+        $rows = match ($filters['sort'] ?? 'added') {
+            'name' => $rows->sortBy([fn ($a, $b) => strnatcasecmp($a['name'], $b['name']), ['id', 'asc']]),
+            'net' => $rows->sortBy([['net', 'desc'], ['id', 'asc']]),
+            'deductions' => $rows->sortBy([['deductions', 'desc'], ['id', 'asc']]),
+            'off_days' => $rows->sortBy([['off_days', 'desc'], ['id', 'asc']]),
+            default => $rows->sortBy('id'),
+        };
+
+        return $rows->pluck('id')->values();
+    }
+
+    /**
+     * Problems across the whole period worth fixing before review, as counts of people.
+     *
+     * @param  Collection<int, array<string, mixed>>  $index
+     * @return array<string, int>
+     */
+    private function runChecks(Collection $index): array
+    {
+        return [
+            'uncalculated' => $index->where('calculated', false)->count(),
+            'unreviewed' => $index->where('unreviewed', true)->count(),
+            'future' => $index->where('future', true)->count(),
+            'unmarked' => $index->where('unmarked', true)->count(),
+            'no_salary' => $index->where('no_salary', true)->count(),
+        ];
+    }
+
+    /**
+     * The five workflow steps with who completed each and when.
+     *
+     * @return list<array{key: string, label: string, done: bool, current: bool, by: ?string, at: ?CarbonInterface}>
+     */
+    private function workflowSteps(PayrollRun $run): array
+    {
+        $names = User::query()->whereIn('id', array_filter([$run->created_by, $run->reviewed_by, $run->approved_by, $run->finalized_by]))
+            ->pluck('name', 'id');
+        $paidEvent = $run->status === 'paid'
+            ? $run->events()->where('event', 'paid')->latest('created_at')->first(['actor_id', 'created_at'])
+            : null;
+        $position = array_search($run->status, self::STATUSES, true);
+        $steps = [
+            ['key' => 'draft', 'label' => 'Draft', 'by' => $run->created_by, 'at' => $run->created_at],
+            ['key' => 'reviewed', 'label' => 'Reviewed', 'by' => $run->reviewed_by, 'at' => $run->reviewed_at],
+            ['key' => 'approved', 'label' => 'Approved', 'by' => $run->approved_by, 'at' => $run->approved_at],
+            ['key' => 'finalized', 'label' => 'Finalized', 'by' => $run->finalized_by, 'at' => $run->finalized_at],
+            ['key' => 'paid', 'label' => 'Paid', 'by' => $paidEvent?->actor_id, 'at' => $run->paid_on],
+        ];
+        if ($paidEvent && ! $names->has($paidEvent->actor_id)) {
+            $names[$paidEvent->actor_id] = User::query()->whereKey($paidEvent->actor_id)->value('name');
+        }
+
+        return array_map(fn (array $step, int $index) => [
+            ...$step,
+            'by' => $index <= $position && $step['by'] ? ($names[$step['by']] ?? null) : null,
+            'at' => $index <= $position ? $step['at'] : null,
+            'done' => $index < $position || ($index === $position && $run->status === 'paid'),
+            'current' => $index === $position && $run->status !== 'paid',
+        ], $steps, array_keys($steps));
+    }
+
+    /**
+     * Active employees of the run's branch who joined by the period end and
+     * are not in the run yet.
+     *
+     * @return Builder<Employee>
+     */
+    private function eligibleEmployees(Request $request, PayrollRun $run)
+    {
+        return Employee::query()->visibleTo($request->user())
+            ->where('employees.branch_id', $run->branch_id)
+            ->where('employees.status', 'active')
+            ->whereNull('employees.archived_at')
+            ->where(fn ($query) => $query->whereNull('employees.joining_date')
+                ->orWhereDate('employees.joining_date', '<=', $run->period_ends_on->toDateString()))
+            ->whereNotIn('employees.id', $run->items()->select('employee_id'))
+            ->orderBy('employees.employee_code');
+    }
+
+    /**
+     * @return Collection<int, Employee>
+     */
+    private function eligibleEmployeesWithSalaryFlag(Request $request, PayrollRun $run)
+    {
+        $employees = $this->eligibleEmployees($request, $run)
+            ->with('department:id,name')
+            ->limit(1000)
+            ->get(['employees.id', 'employees.employee_code', 'employees.full_name', 'employees.department_id']);
+        $withSalary = EmployeeCompensationRecord::query()
+            ->whereIn('employee_id', $employees->pluck('id'))
+            ->whereDate('effective_from', '<=', $run->period_ends_on)
+            ->where(fn ($query) => $query->whereNull('effective_until')
+                ->orWhereDate('effective_until', '>=', $run->period_ends_on))
+            ->distinct()->pluck('employee_id')->flip();
+
+        return $employees->each(fn (Employee $employee) => $employee->setAttribute('has_salary', $withSalary->has($employee->id)));
     }
 
     public function storeRun(Request $request): RedirectResponse
@@ -236,20 +459,31 @@ class PayrollController extends Controller
      */
     public function storeAllItems(Request $request, PayrollRun $run): RedirectResponse
     {
+        return $this->addEligible($request, $run, null);
+    }
+
+    /** Adds the employees ticked in the picker, with the same rules as adding everyone. */
+    public function storeSelectedItems(Request $request, PayrollRun $run): RedirectResponse
+    {
+        $data = $request->validate([
+            'employee_ids' => ['required', 'array', 'min:1', 'max:1000'],
+            'employee_ids.*' => ['integer'],
+        ], ['employee_ids.required' => 'Tick at least one employee to add.']);
+
+        return $this->addEligible($request, $run, array_map('intval', $data['employee_ids']));
+    }
+
+    /** @param  list<int>|null  $onlyIds */
+    private function addEligible(Request $request, PayrollRun $run, ?array $onlyIds): RedirectResponse
+    {
         $this->authorizePayrollManagement($request);
         $run = $this->visibleRun($request, $run);
 
-        [$added, $skipped] = DB::transaction(function () use ($request, $run): array {
+        [$added, $skipped] = DB::transaction(function () use ($request, $run, $onlyIds): array {
             $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
             abort_unless($run->status === 'draft', 409);
-            $employees = Employee::query()->visibleTo($request->user())
-                ->where('employees.branch_id', $run->branch_id)
-                ->where('employees.status', 'active')
-                ->whereNull('employees.archived_at')
-                ->where(fn ($query) => $query->whereNull('employees.joining_date')
-                    ->orWhereDate('employees.joining_date', '<=', $run->period_ends_on->toDateString()))
-                ->whereNotIn('employees.id', $run->items()->select('employee_id'))
-                ->orderBy('employees.employee_code')
+            $employees = $this->eligibleEmployees($request, $run)
+                ->when($onlyIds !== null, fn ($query) => $query->whereIn('employees.id', $onlyIds))
                 ->get();
             $added = 0;
             $skipped = [];
@@ -278,7 +512,9 @@ class PayrollController extends Controller
             ));
         }
         if ($added === 0) {
-            return back()->with('toast', Toast::info('No employees added', 'Everyone eligible in this branch is already in this period.'));
+            return back()->with('toast', Toast::info('No employees added', $onlyIds === null
+                ? 'Everyone eligible in this branch is already in this period.'
+                : 'The ticked employees are already in this period or are no longer eligible.'));
         }
 
         return back()->with('toast', Toast::success($addedText, 'Calculate to fill their salary lines.'));

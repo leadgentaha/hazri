@@ -40,6 +40,25 @@ document.querySelectorAll('[role="status"]:not([data-toast])').forEach((message)
     }, 6000);
 });
 
+// Toasts live in a manual popover so they can sit above modal dialogs; both are
+// in the browser's top layer, where the most recently shown element is on top.
+const toastRegion = document.querySelector('[data-toast-region]');
+function raiseToasts() {
+    if (!toastRegion || typeof toastRegion.showPopover !== 'function' || !toastRegion.querySelector('[data-toast]')) {
+        return;
+    }
+    if (toastRegion.matches(':popover-open')) {
+        toastRegion.hidePopover();
+    }
+    toastRegion.showPopover();
+}
+const nativeShowModal = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function showModalAndRaiseToasts() {
+    nativeShowModal.call(this);
+    raiseToasts();
+};
+raiseToasts();
+
 // Toasts: close button, and auto-hide for success/info that pauses on hover or focus.
 function dismissToast(toast) {
     if (toast.dataset.leaving !== undefined) {
@@ -240,4 +259,92 @@ document.querySelectorAll('form[data-rule-form]').forEach((form) => {
         get('lates').disabled = false;
     });
     update();
+});
+
+// Panels tied to a URL hash (#item-12): open on load, keep the hash while open
+// so a refresh or a redirect back lands on the same panel.
+document.querySelectorAll('dialog[data-dialog-hash]').forEach((dialog) => {
+    const hash = `#${dialog.dataset.dialogHash}`;
+    if (window.location.hash === hash && !dialog.open) {
+        dialog.showModal();
+    }
+    const observer = new MutationObserver(() => {
+        if (dialog.open && window.location.hash !== hash) {
+            history.replaceState(null, '', hash);
+        }
+    });
+    observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+    dialog.addEventListener('close', () => {
+        if (window.location.hash === hash) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        document.getElementById(dialog.dataset.dialogHash)?.querySelector('button')?.focus({ preventScroll: true });
+    });
+});
+
+// Drop-down menus built on <details>: close on outside click, Escape or choosing an item.
+document.querySelectorAll('details[data-menu]').forEach((menu) => {
+    document.addEventListener('click', (event) => {
+        if (menu.open && !menu.contains(event.target)) {
+            menu.open = false;
+        }
+    });
+    menu.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && menu.open) {
+            menu.open = false;
+            menu.querySelector('summary')?.focus();
+        }
+    });
+    menu.querySelectorAll('[data-dialog-open]').forEach((item) => item.addEventListener('click', () => {
+        menu.open = false;
+    }));
+});
+
+// Employee picker: search, select all shown, live count.
+document.querySelectorAll('form[data-picker]').forEach((form) => {
+    const rows = [...form.querySelectorAll('[data-picker-row]')];
+    const search = form.querySelector('[data-picker-search]');
+    const all = form.querySelector('[data-picker-all]');
+    const count = form.querySelector('[data-picker-count]');
+    const submit = form.querySelector('[data-picker-submit]');
+    const empty = form.querySelector('[data-picker-empty]');
+    const boxes = (onlyShown) => rows
+        .filter((row) => !onlyShown || !row.hidden)
+        .map((row) => row.querySelector('input[type="checkbox"]'))
+        .filter((box) => !box.disabled);
+    const refresh = () => {
+        const chosen = boxes(false).filter((box) => box.checked).length;
+        count.textContent = chosen === 0 ? 'None selected' : `${chosen} selected`;
+        submit.disabled = chosen === 0;
+        submit.textContent = chosen === 0 ? 'Add' : `Add ${chosen}`;
+        const shown = boxes(true);
+        if (all) {
+            all.checked = shown.length > 0 && shown.every((box) => box.checked);
+            all.indeterminate = !all.checked && shown.some((box) => box.checked);
+        }
+    };
+    search?.addEventListener('input', () => {
+        const term = search.value.trim().toLowerCase();
+        let visible = 0;
+        rows.forEach((row) => {
+            row.hidden = term !== '' && !row.dataset.search.includes(term);
+            visible += row.hidden ? 0 : 1;
+        });
+        if (empty) {
+            empty.hidden = visible > 0 || rows.length === 0;
+        }
+        refresh();
+    });
+    all?.addEventListener('change', () => {
+        boxes(true).forEach((box) => {
+            box.checked = all.checked;
+        });
+        refresh();
+    });
+    form.addEventListener('change', (event) => {
+        if (event.target !== all) {
+            refresh();
+        }
+    });
+    refresh();
 });

@@ -423,6 +423,90 @@ class PayrollCalculationTest extends TestCase
             ->assertOk()->assertSee('The person who created a payroll cannot review it.')->assertDontSee('Mark as reviewed');
     }
 
+    public function test_picking_employees_adds_only_the_ticked_ones_with_a_salary_record(): void
+    {
+        $department = Department::query()->firstOrFail();
+        $designation = Designation::query()->firstOrFail();
+        $make = function (string $code, bool $salary = true) use ($department, $designation): Employee {
+            $employee = Employee::query()->create([
+                'employee_code' => $code, 'full_name' => $code.' Name', 'joining_date' => '2025-01-01',
+                'employment_type' => 'Full-time', 'status' => 'active', 'branch_id' => $this->branch->id,
+                'department_id' => $department->id, 'designation_id' => $designation->id,
+            ]);
+            if ($salary) {
+                EmployeeCompensationRecord::query()->create([
+                    'employee_id' => $employee->id, 'basic_salary' => '40000.00', 'currency_code' => 'PKR', 'allowances' => [],
+                    'effective_from' => '2026-01-01', 'created_by' => $this->officer->id,
+                ]);
+            }
+
+            return $employee;
+        };
+        $picked = $make('MAIN-010');
+        $notPicked = $make('MAIN-011');
+        $noSalary = $make('MAIN-012', false);
+        $this->actingAs($this->officer)->post(route('payroll.runs.store'), [
+            'branch_id' => $this->branch->id, 'range' => 'month', 'period_month' => '2026-12',
+        ]);
+        $run = PayrollRun::query()->firstOrFail();
+
+        // The picker lists everyone eligible; people without a salary record cannot be ticked.
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', $run))->assertOk()
+            ->assertSee('MAIN-010 · MAIN-010 Name')
+            ->assertSee('value="'.$noSalary->id.'" disabled', false)
+            ->assertSee('3 active employees with a salary record, not yet added');
+
+        $this->actingAs($this->officer)->post(route('payroll.items.store-selected', $run), [])
+            ->assertSessionHasErrors(['employee_ids' => 'Tick at least one employee to add.']);
+
+        $this->actingAs($this->officer)->post(route('payroll.items.store-selected', $run), [
+            'employee_ids' => [$picked->id, $noSalary->id],
+        ])->assertSessionHas('toast.title', '1 employee added · 1 skipped');
+        $this->assertEqualsCanonicalizing([$picked->id], $run->items()->pluck('employee_id')->all());
+        $this->assertFalse($run->items()->where('employee_id', $notPicked->id)->exists());
+    }
+
+    public function test_period_page_shows_progress_totals_checks_and_filters_employee_lines(): void
+    {
+        $run = $this->draftRunWithEmployee();
+        $first = PayrollItem::query()->firstOrFail();
+        $this->actingAs($this->officer)->post(route('payroll.items.calculate', [$run, $first]))->assertSessionHasNoErrors();
+        $second = Employee::query()->create([
+            'employee_code' => 'MAIN-020', 'full_name' => 'Zeta Person', 'joining_date' => '2025-01-01',
+            'employment_type' => 'Full-time', 'status' => 'active', 'branch_id' => $this->branch->id,
+            'department_id' => Department::query()->firstOrFail()->id, 'designation_id' => Designation::query()->firstOrFail()->id,
+        ]);
+        $this->actingAs($this->officer)->post(route('payroll.items.store', $run), ['employee_code' => 'MAIN-020', 'currency_code' => 'PKR']);
+        $first->refresh();
+
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', $run))->assertOk()
+            ->assertSeeInOrder(['Draft', 'Reviewed', 'Approved', 'Finalized', 'Paid'])
+            ->assertSee($this->officer->name)
+            ->assertSee('aria-current="step"', false)
+            ->assertSee(number_format((float) $first->net_total, 2))
+            ->assertSee('Check before review:')
+            ->assertSee('1 not calculated')
+            ->assertSee('1 have no salary record')
+            ->assertSee('id="item-'.$first->id.'-panel"', false);
+
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', [$run, 'state' => 'uncalculated']))->assertOk()
+            ->assertSee('Zeta Person')->assertDontSee('Main Employee')
+            ->assertSee('1 of 2 shown');
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', [$run, 'search' => 'zeta']))->assertOk()
+            ->assertSee('Zeta Person')->assertDontSee('MAIN-001 · Main Employee');
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', [$run, 'sort' => 'off_days']))->assertOk()
+            ->assertSeeInOrder(['MAIN-001 · Main Employee', 'MAIN-020 · Zeta Person']);
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', [$run, 'sort' => 'name']))->assertOk()
+            ->assertSeeInOrder(['MAIN-001 · Main Employee', 'MAIN-020 · Zeta Person']);
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', [$run, 'state' => 'nonsense']))->assertSessionHasErrors('state');
+
+        // A line with a saved error opens its panel on load.
+        $this->actingAs($this->officer)
+            ->withSession($this->storedErrors('item'.$first->id, ['calculation' => ['Check this employee.']]))
+            ->get(route('payroll.runs.show', $run))
+            ->assertSee('data-dialog-hash="item-'.$first->id.'"  data-open-on-load', false);
+    }
+
     public function test_dashboard_lists_leave_this_week_and_upcoming_holidays_for_visible_branches(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-12 09:00:00'));

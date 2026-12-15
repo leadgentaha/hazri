@@ -182,6 +182,7 @@ Each phase ships on its own, passes `php artisan test` and Pint, and keeps exist
 2. **Periods index**: table with search, filters and sort; New-period drawer with month picker; rules moved to `/payroll/rules` with status checkboxes and a live preview line.
    **Done.** Net pay shows the currency code, and says "Mixed currencies" when a period's lines use more than one, instead of adding them together. Rule codes saved on a branch that no attendance status uses any more stay visible as "not in use", so saving the rules never drops them silently.
 3. **Period page**: stepper, totals strip, warnings line, items table with filters; row drawer replacing the inline cards; "Pick employees" multi-select.
+   **Done.** Employee snapshots are encrypted, so search, state filters and sorting run on an in-memory index of the period's lines (one decrypt pass, chunked), not in SQL. Each row opens a side panel that keeps its `#item-N` link, so errors and redirects reopen the same employee. Toasts sit in a popover so they stay above an open panel.
 4. **Bulk**: selection model, sticky bar, bulk recalculate, adjust, remove and export endpoints; structured batch results.
 5. **Export**: openspout, CSV and XLSX for a run, the periods list and a selection; formula-injection guard; audit entry.
 6. **Import**: templates, upload, preview with per-cell errors, error CSV, confirm; `payroll_import_batches` migration.
