@@ -20,6 +20,7 @@ use App\Models\PayrollRun;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\Payroll\AttendancePayrollCalculator;
+use App\Support\Toast;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -182,8 +183,104 @@ class PayrollCalculationTest extends TestCase
         $item = PayrollItem::query()->firstOrFail();
 
         $this->actingAs($this->officer)->post(route('payroll.items.calculate', [$run, $item]))
-            ->assertSessionHasErrors('calculation');
+            ->assertSessionHasErrors('calculation', null, 'item'.$item->id);
         $this->assertSame(0, $item->components()->count());
+    }
+
+    public function test_calculate_all_names_each_failed_employee_with_a_link_and_shows_the_error_on_that_line(): void
+    {
+        $this->actingAs($this->officer)->post(route('payroll.runs.store'), [
+            'branch_id' => $this->branch->id,
+            'period_starts_on' => '2026-12-01',
+            'period_ends_on' => '2026-12-15',
+        ]);
+        $run = PayrollRun::query()->firstOrFail();
+        $this->actingAs($this->officer)->post(route('payroll.items.store', $run), [
+            'employee_code' => $this->employee->employee_code,
+            'currency_code' => 'PKR',
+        ]);
+        $item = PayrollItem::query()->firstOrFail();
+
+        $this->actingAs($this->officer)->from(route('payroll.runs.show', $run))
+            ->post(route('payroll.runs.calculate', $run))
+            ->assertSessionHas('toast.tone', 'warning')
+            ->assertSessionHas('toast.title', '0 calculated · 1 need attention')
+            ->assertSessionHasErrors('calculation', null, 'item'.$item->id);
+        $this->assertSame(
+            route('payroll.runs.show', ['run' => $run, 'page' => 1]).'#item-'.$item->id,
+            session('toast.items.0.url'),
+        );
+
+        // The error is shown on that employee's line, not in a page-wide list.
+        $this->actingAs($this->officer)
+            ->withSession($this->storedErrors('item'.$item->id, ['calculation' => ['Calculation needs a full calendar month.']]))
+            ->get(route('payroll.runs.show', $run))
+            ->assertOk()
+            ->assertSeeInOrder(['id="item-'.$item->id.'"', 'role="alert"', 'Calculation needs a full calendar month.'], false);
+    }
+
+    public function test_unknown_employee_code_is_a_field_error_not_a_missing_page(): void
+    {
+        $run = $this->draftRunWithEmployee();
+
+        $this->actingAs($this->officer)->from(route('payroll.runs.show', $run))
+            ->post(route('payroll.items.store', $run), ['employee_code' => 'NOPE-404', 'currency_code' => 'PKR'])
+            ->assertRedirect(route('payroll.runs.show', $run))
+            ->assertSessionHasErrors(['employee_code' => 'No employee with code "NOPE-404" in '.$this->branch->name.'.']);
+
+        $this->actingAs($this->officer)
+            ->withSession($this->storedErrors('default', ['employee_code' => ['No employee with code "NOPE-404" in '.$this->branch->name.'.']]))
+            ->get(route('payroll.runs.show', $run))
+            ->assertOk()
+            ->assertSee('aria-invalid="true" aria-describedby="default-employee_code-error"', false)
+            ->assertSee('No employee with code &quot;NOPE-404&quot;', false);
+    }
+
+    public function test_employee_line_actions_return_to_that_employee(): void
+    {
+        $run = $this->draftRunWithEmployee();
+        $item = PayrollItem::query()->firstOrFail();
+        $page = route('payroll.runs.show', ['run' => $run, 'page' => 1]);
+
+        $this->actingAs($this->officer)->from($page)->post(route('payroll.components.store', [$run, $item]), [
+            'component_type' => 'earning', 'name' => 'Bonus', 'amount' => '0',
+        ])->assertRedirect($page.'#item-'.$item->id)
+            ->assertSessionHasErrors('amount', null, 'item'.$item->id);
+
+        $this->actingAs($this->officer)->from($page.'#item-'.$item->id)->post(route('payroll.components.store', [$run, $item]), [
+            'component_type' => 'earning', 'name' => 'Bonus', 'amount' => '500',
+        ])->assertRedirect($page.'#item-'.$item->id)
+            ->assertSessionHas('toast.title', 'Earning added');
+    }
+
+    public function test_payroll_pages_explain_rules_from_saved_values_not_fixed_text(): void
+    {
+        BranchPayrollPolicy::forBranch($this->branch->id)->fill(['daily_rate_divisor' => 26, 'allowed_off_days_per_month' => 2])->save();
+        $run = $this->draftRunWithEmployee();
+
+        $this->actingAs($this->officer)->get(route('payroll.index'))->assertOk()
+            ->assertDontSee('salary covers 30 days')
+            ->assertDontSee('Check the lines before approval');
+        $this->actingAs($this->officer)->get(route('payroll.runs.show', $run))->assertOk()
+            ->assertDontSee('at basic ÷ 30')
+            ->assertSee('day rate = basic ÷ 26')
+            ->assertSee('2 off day(s) a month allowed');
+    }
+
+    public function test_success_messages_render_as_toasts(): void
+    {
+        $this->actingAs($this->officer)->post(route('payroll.runs.store'), [
+            'branch_id' => $this->branch->id,
+            'period_starts_on' => '2026-12-01',
+            'period_ends_on' => '2026-12-31',
+        ])->assertSessionHas('toast.title', 'Draft period created');
+
+        $this->actingAs($this->officer)->withSession(['toast' => Toast::success('Draft period created', 'Add employees to continue.')])
+            ->get(route('payroll.runs.show', PayrollRun::query()->firstOrFail()))
+            ->assertOk()
+            ->assertSee('data-toast', false)
+            ->assertSee('data-autohide', false)
+            ->assertSee('Add employees to continue.');
     }
 
     public function test_calculation_is_blocked_after_the_draft_stage(): void
@@ -193,7 +290,10 @@ class PayrollCalculationTest extends TestCase
         $run->update(['status' => 'reviewed']);
 
         $this->actingAs($this->officer)->post(route('payroll.items.calculate', [$run, $item]))->assertNotFound();
-        $this->actingAs($this->officer)->post(route('payroll.runs.calculate', $run))->assertStatus(409);
+        $this->actingAs($this->officer)->from(route('payroll.runs.show', $run))->post(route('payroll.runs.calculate', $run))
+            ->assertRedirect(route('payroll.runs.show', $run))
+            ->assertSessionHas('toast.tone', 'error')
+            ->assertSessionHas('toast.title', 'Not applied: this payroll has changed');
     }
 
     public function test_only_policy_managers_can_change_payroll_rules(): void
@@ -247,7 +347,7 @@ class PayrollCalculationTest extends TestCase
             ->assertOk()->assertSee('PKR 8,000.00 still owed');
         $this->actingAs($this->officer)->post(route('payroll.items.advance-deductions.store', [$run, $item]), [
             'advance_id' => $advance->id, 'amount' => '9000',
-        ])->assertSessionHasErrors('amount');
+        ])->assertSessionHasErrors('amount', null, 'advance'.$advance->id);
         $this->actingAs($this->officer)->post(route('payroll.items.advance-deductions.store', [$run, $item]), [
             'advance_id' => $advance->id, 'amount' => '8000',
         ])->assertSessionHasNoErrors();
@@ -308,7 +408,9 @@ class PayrollCalculationTest extends TestCase
         $run = PayrollRun::query()->firstOrFail();
 
         $this->actingAs($this->officer)->post(route('payroll.items.store-all', $run))
-            ->assertSessionHas('status', 'Added 1 employee(s). Use Calculate all employees to fill their salary lines. Skipped (no salary record for the period): MAIN-002.');
+            ->assertSessionHas('toast.tone', 'warning')
+            ->assertSessionHas('toast.title', '1 employee added · 1 skipped')
+            ->assertSessionHas('toast.body', 'No salary record for this period: MAIN-002.');
         $this->assertSame([$this->employee->id], $run->items()->pluck('employee_id')->all());
         $this->assertSame('PKR', $run->items()->value('currency_code'));
 
@@ -395,6 +497,18 @@ class PayrollCalculationTest extends TestCase
         BranchPayrollPolicy::query()->create([...BranchPayrollPolicy::DEFAULTS, 'branch_id' => $this->branch->id, 'late_deduction_enabled' => false]);
         $this->actingAs($manager)->get(route('attendance.reports.monthly', ['month' => '2026-12']))
             ->assertOk()->assertSee('>Off</td>', false);
+    }
+
+    /**
+     * Validation errors in the shape the JSON session driver stores them, so
+     * the next request rebuilds them exactly as it does after a real redirect.
+     *
+     * @param  array<string, list<string>>  $messages
+     * @return array<string, mixed>
+     */
+    private function storedErrors(string $bag, array $messages): array
+    {
+        return ['errors' => [$bag => ['format' => ':message', 'messages' => $messages]]];
     }
 
     private function draftRunWithEmployee(): PayrollRun

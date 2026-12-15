@@ -28,8 +28,8 @@ document.addEventListener('keydown', (event) => {
     }
 });
 
-// Status messages fade out on their own after a few seconds; errors stay.
-document.querySelectorAll('[role="status"]').forEach((message) => {
+// Inline status messages (not toasts) fade out after a few seconds; errors stay.
+document.querySelectorAll('[role="status"]:not([data-toast])').forEach((message) => {
     if (message.closest('form') || message.dataset.persist !== undefined) {
         return;
     }
@@ -40,11 +40,105 @@ document.querySelectorAll('[role="status"]').forEach((message) => {
     }, 6000);
 });
 
-// Ask before destructive or final actions marked with data-confirm.
+// Toasts: close button, and auto-hide for success/info that pauses on hover or focus.
+function dismissToast(toast) {
+    if (toast.dataset.leaving !== undefined) {
+        return;
+    }
+    toast.dataset.leaving = '';
+    window.setTimeout(() => toast.remove(), 220);
+}
+
+document.querySelectorAll('[data-toast]').forEach((toast) => {
+    toast.querySelector('[data-toast-close]')?.addEventListener('click', () => dismissToast(toast));
+    if (toast.dataset.autohide === undefined) {
+        return;
+    }
+    let remaining = 5000;
+    let started = Date.now();
+    let timer = window.setTimeout(() => dismissToast(toast), remaining);
+    const pause = () => {
+        window.clearTimeout(timer);
+        remaining -= Date.now() - started;
+    };
+    const resume = () => {
+        started = Date.now();
+        timer = window.setTimeout(() => dismissToast(toast), Math.max(remaining, 1500));
+    };
+    toast.addEventListener('mouseenter', pause);
+    toast.addEventListener('mouseleave', resume);
+    toast.addEventListener('focusin', pause);
+    toast.addEventListener('focusout', resume);
+});
+
+// Confirmation dialog for forms marked with data-confirm, then a busy state
+// on the submit button so a slow request is not posted twice.
+const confirmDialog = document.querySelector('[data-confirm-dialog]');
+
+function markBusy(form, submitter) {
+    // Deferred so the clicked button's name/value is still part of the post.
+    window.setTimeout(() => {
+        const button = submitter ?? form.querySelector('button:not([type="button"]), input[type="submit"]');
+        if (button) {
+            button.setAttribute('aria-busy', 'true');
+            button.disabled = true;
+        }
+    }, 0);
+}
+
+function askToConfirm(form, submitter) {
+    if (!confirmDialog || typeof confirmDialog.showModal !== 'function') {
+        return Promise.resolve(window.confirm(form.dataset.confirm));
+    }
+    confirmDialog.querySelector('[data-confirm-title]').textContent = form.dataset.confirmTitle || 'Are you sure?';
+    confirmDialog.querySelector('[data-confirm-body]').textContent = form.dataset.confirm;
+    const accept = confirmDialog.querySelector('[data-confirm-accept]');
+    accept.textContent = form.dataset.confirmButton || 'Confirm';
+    accept.classList.toggle('btn-danger', form.dataset.confirmTone === 'danger');
+    accept.classList.toggle('btn-primary', form.dataset.confirmTone !== 'danger');
+    confirmDialog.returnValue = '';
+    confirmDialog.showModal();
+
+    return new Promise((resolve) => {
+        confirmDialog.addEventListener('close', () => {
+            resolve(confirmDialog.returnValue === 'confirm');
+            (submitter ?? form.querySelector('button'))?.focus({ preventScroll: true });
+        }, { once: true });
+    });
+}
+
 document.addEventListener('submit', (event) => {
     const form = event.target;
-    const message = form instanceof HTMLFormElement ? form.dataset.confirm : undefined;
-    if (message && !window.confirm(message)) {
+    if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() === 'dialog') {
+        return;
+    }
+    const submitter = event.submitter ?? null;
+    if (form.dataset.confirm && form.dataset.confirmed === undefined) {
         event.preventDefault();
+        askToConfirm(form, submitter).then((ok) => {
+            if (!ok) {
+                return;
+            }
+            form.dataset.confirmed = '';
+            form.requestSubmit(submitter && submitter.form === form ? submitter : undefined);
+        });
+        return;
+    }
+    delete form.dataset.confirmed;
+    if (form.method.toLowerCase() === 'post' && form.dataset.noBusy === undefined && form.target !== '_blank') {
+        markBusy(form, submitter);
     }
 });
+
+// Pages restored from the back/forward cache must not keep disabled buttons.
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+        document.querySelectorAll('button[aria-busy="true"]').forEach((button) => {
+            button.disabled = false;
+            button.removeAttribute('aria-busy');
+        });
+    }
+});
+
+// Move focus to the first invalid field after a failed save.
+document.querySelector('[aria-invalid="true"]')?.focus({ preventScroll: false });

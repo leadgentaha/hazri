@@ -4,68 +4,70 @@
 @section('heading', 'Payroll ledger')
 
 @section('content')
+    @php($field = fn (string $name, string $bag = 'default') => \App\Support\FieldState::attributes($errors, $name, $bag))
     <div class="space-y-6">
-        @if (session('status'))
-            <div role="status" class="rounded-lg border border-hazri-100 bg-hazri-50 px-4 py-3 text-sm text-hazri-800">{{ session('status') }}</div>
-        @endif
-        <div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
-            <strong>Payroll:</strong> salary covers 30 days including the allowed off days (4 Sundays by default). For a one-month period,
-            <em>Calculate</em> adds basic salary and allowances, and deducts off days beyond the allowance and late arrivals at basic ÷ 30,
-            using each branch's rules below. Manual adjustments (extra pay or deductions) can be added to any employee and are kept when recalculating.
-            Tax, statutory, overtime and advance deductions are not calculated. Check the lines before approval and finalization.
-        </div>
-        @if ($errors->any())
-            <div role="alert" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
-                <ul class="list-inside list-disc">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
-            </div>
-        @endif
-
         @if (auth()->user()->can('payroll.create') && auth()->user()->can('employees.salary.view'))
             <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 class="font-semibold">Create a draft period</h2>
-                <form method="POST" action="{{ route('payroll.runs.store') }}" class="mt-4 grid gap-4 sm:grid-cols-4">
+                <form method="POST" action="{{ route('payroll.runs.store') }}" class="mt-4 grid items-start gap-4 sm:grid-cols-4">
                     @csrf
-                    <label class="text-sm font-medium">Branch
-                        <select name="branch_id" required class="mt-1 w-full rounded-lg border-slate-300 text-sm">
-                            @foreach ($branches as $branch)<option value="{{ $branch->id }}">{{ $branch->name }}</option>@endforeach
+                    <div>
+                        <label for="run-branch" class="text-sm font-medium">Branch</label>
+                        <select id="run-branch" name="branch_id" required {!! $field('branch_id') !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                            @foreach ($branches as $branch)<option value="{{ $branch->id }}" @selected((int) old('branch_id') === $branch->id)>{{ $branch->name }}</option>@endforeach
                         </select>
-                    </label>
-                    <label class="text-sm font-medium">Period starts
-                        <input type="date" name="period_starts_on" required class="mt-1 w-full rounded-lg border-slate-300 text-sm">
-                    </label>
-                    <label class="text-sm font-medium">Period ends
-                        <input type="date" name="period_ends_on" required class="mt-1 w-full rounded-lg border-slate-300 text-sm">
-                    </label>
-                    <div class="flex items-end"><button class="rounded-lg bg-hazri-700 px-4 py-2 text-sm font-semibold text-white hover:bg-hazri-800">Create draft</button></div>
+                        <x-field-error name="branch_id" />
+                    </div>
+                    <div>
+                        <label for="run-starts" class="text-sm font-medium">Period starts</label>
+                        <input id="run-starts" type="date" name="period_starts_on" value="{{ old('period_starts_on') }}" required {!! $field('period_starts_on') !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                        <x-field-error name="period_starts_on" />
+                    </div>
+                    <div>
+                        <label for="run-ends" class="text-sm font-medium">Period ends</label>
+                        <input id="run-ends" type="date" name="period_ends_on" value="{{ old('period_ends_on') }}" required {!! $field('period_ends_on') !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                        <x-field-error name="period_ends_on" />
+                    </div>
+                    <div class="sm:pt-6"><button class="btn btn-primary w-full sm:w-auto">Create draft</button></div>
                 </form>
             </section>
         @endif
 
-        <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <section id="rules" class="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 class="font-semibold">Attendance and payroll rules</h2>
             <p class="mt-1 text-sm text-slate-600">Applied when a draft payroll period is calculated. Changes do not alter periods that were already calculated until you calculate again.</p>
             <div class="mt-4 space-y-4">
                 @foreach ($branches as $branch)
                     @php($policy = $policies[$branch->id])
                     @if (auth()->user()->can('payroll.policy.manage'))
-                        <form method="POST" action="{{ route('payroll.policies.update', $branch) }}" class="grid gap-3 rounded-lg border border-slate-100 p-4 sm:grid-cols-3 lg:grid-cols-6">
+                        @php($bag = 'policy'.$branch->id)
+                        @php($failed = $errors->getBag($bag)->any())
+                        <form method="POST" action="{{ route('payroll.policies.update', $branch) }}" class="grid items-start gap-3 rounded-lg border border-slate-100 p-4 sm:grid-cols-3 lg:grid-cols-6">
                             @csrf @method('PUT')
                             <p class="font-medium sm:col-span-3 lg:col-span-6">{{ $branch->name }}@unless ($policy->exists) <span class="text-xs font-normal text-slate-500">(default rules, not yet saved)</span>@endunless</p>
-                            <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="auto_absent_enabled" value="1" @checked($policy->auto_absent_enabled) class="rounded border-slate-300"> Day with no entry = off day</label>
-                            <label class="text-sm font-medium">Off status codes
-                                <input name="off_status_codes" value="{{ $policy->off_status_codes }}" maxlength="120" placeholder="absent,off,leave" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
-                            </label>
-                            <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="late_deduction_enabled" value="1" @checked($policy->late_deduction_enabled) class="rounded border-slate-300"> Late deduction on</label>
-                            <label class="text-sm font-medium">Lates per deducted day
-                                <input type="number" name="lates_per_deducted_day" min="1" max="31" value="{{ $policy->lates_per_deducted_day }}" required class="mt-1 w-full rounded-lg border-slate-300 text-sm">
-                            </label>
-                            <label class="text-sm font-medium">Allowed off days / month
-                                <input name="allowed_off_days_per_month" inputmode="decimal" value="{{ rtrim(rtrim((string) $policy->allowed_off_days_per_month, '0'), '.') }}" required class="mt-1 w-full rounded-lg border-slate-300 text-sm">
-                            </label>
-                            <label class="text-sm font-medium">Day rate = basic ÷
-                                <input type="number" name="daily_rate_divisor" min="1" max="31" value="{{ $policy->daily_rate_divisor }}" required class="mt-1 w-full rounded-lg border-slate-300 text-sm">
-                            </label>
-                            <div class="sm:col-span-3 lg:col-span-6"><button class="rounded-lg border px-3 py-2 text-sm font-medium">Save rules</button></div>
+                            <label class="flex items-center gap-2 text-sm sm:pt-6"><input type="checkbox" name="auto_absent_enabled" value="1" @checked($failed ? (bool) old('auto_absent_enabled') : $policy->auto_absent_enabled) class="rounded border-slate-300"> Day with no entry = off day</label>
+                            <div>
+                                <label for="{{ $bag }}-codes" class="text-sm font-medium">Off status codes</label>
+                                <input id="{{ $bag }}-codes" name="off_status_codes" value="{{ $failed ? old('off_status_codes') : $policy->off_status_codes }}" maxlength="120" placeholder="absent,off,leave" {!! $field('off_status_codes', $bag) !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                                <x-field-error name="off_status_codes" :bag="$bag" />
+                            </div>
+                            <label class="flex items-center gap-2 text-sm sm:pt-6"><input type="checkbox" name="late_deduction_enabled" value="1" @checked($failed ? (bool) old('late_deduction_enabled') : $policy->late_deduction_enabled) class="rounded border-slate-300"> Late deduction on</label>
+                            <div>
+                                <label for="{{ $bag }}-lates" class="text-sm font-medium">Lates per deducted day</label>
+                                <input id="{{ $bag }}-lates" type="number" name="lates_per_deducted_day" min="1" max="31" value="{{ $failed ? old('lates_per_deducted_day') : $policy->lates_per_deducted_day }}" required {!! $field('lates_per_deducted_day', $bag) !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                                <x-field-error name="lates_per_deducted_day" :bag="$bag" />
+                            </div>
+                            <div>
+                                <label for="{{ $bag }}-off" class="text-sm font-medium">Allowed off days / month</label>
+                                <input id="{{ $bag }}-off" name="allowed_off_days_per_month" inputmode="decimal" value="{{ $failed ? old('allowed_off_days_per_month') : rtrim(rtrim((string) $policy->allowed_off_days_per_month, '0'), '.') }}" required {!! $field('allowed_off_days_per_month', $bag) !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                                <x-field-error name="allowed_off_days_per_month" :bag="$bag" />
+                            </div>
+                            <div>
+                                <label for="{{ $bag }}-divisor" class="text-sm font-medium">Day rate = basic ÷</label>
+                                <input id="{{ $bag }}-divisor" type="number" name="daily_rate_divisor" min="1" max="31" value="{{ $failed ? old('daily_rate_divisor') : $policy->daily_rate_divisor }}" required {!! $field('daily_rate_divisor', $bag) !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                                <x-field-error name="daily_rate_divisor" :bag="$bag" />
+                            </div>
+                            <div class="sm:col-span-3 lg:col-span-6"><button class="btn btn-quiet">Save rules</button></div>
                         </form>
                     @else
                         <p class="text-sm text-slate-700"><span class="font-medium">{{ $branch->name }}:</span>

@@ -72,7 +72,7 @@ class PayrollWorkflowTest extends TestCase
             'component_type' => 'deduction',
             'name' => 'Manually verified deduction',
             'amount' => '100000.26',
-        ])->assertSessionHasErrors('amount');
+        ])->assertSessionHasErrors('amount', null, 'item'.$item->id);
         $this->assertSame('100000.25', $item->fresh()->earnings_total);
         $this->assertSame('0.00', $item->fresh()->deductions_total);
 

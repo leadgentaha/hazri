@@ -15,6 +15,7 @@ use App\Models\PayrollEvent;
 use App\Models\PayrollItem;
 use App\Models\PayrollRun;
 use App\Services\Payroll\AttendancePayrollCalculator;
+use App\Support\Toast;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,21 @@ use Symfony\Component\HttpFoundation\Response;
 
 class PayrollController extends Controller
 {
+    /** Employees shown per page on a payroll period. */
+    public const ITEMS_PER_PAGE = 25;
+
+    /** Plain wording for the amount and text checks shared by payroll forms. */
+    private const MESSAGES = [
+        'amount.required' => 'Enter an amount.',
+        'amount.numeric' => 'Enter the amount as a number, e.g. 2500 or 2500.50.',
+        'amount.gt' => 'Enter an amount greater than 0.',
+        'amount.decimal' => 'Use at most 2 decimal places.',
+        'amount.max' => 'This amount is too large.',
+        'name.required' => 'Enter a reason, e.g. Bonus.',
+        'reason.required' => 'Enter a reason for this adjustment.',
+        'period_ends_on.after_or_equal' => 'The end date must be on or after the start date.',
+    ];
+
     public function index(Request $request): View
     {
         abort_unless($request->user()->can('payroll.view'), 403);
@@ -53,7 +69,7 @@ class PayrollController extends Controller
             'employee:id,employee_code,full_name',
             'components',
             'adjustments',
-        ])->orderBy('id')->paginate(25);
+        ])->orderBy('id')->paginate(self::ITEMS_PER_PAGE);
         $openAdvances = $run->status === 'draft'
             ? EmployeeAdvance::query()
                 ->whereIn('employee_id', $items->getCollection()->pluck('employee_id'))
@@ -72,6 +88,7 @@ class PayrollController extends Controller
 
         return view('payroll.show', [
             'run' => $run,
+            'policy' => BranchPayrollPolicy::forBranch((int) $run->branch_id),
             'items' => $items,
             'openAdvances' => $openAdvances,
         ]);
@@ -84,7 +101,7 @@ class PayrollController extends Controller
             'branch_id' => ['required', 'integer', 'exists:branches,id'],
             'period_starts_on' => ['required', 'date_format:Y-m-d'],
             'period_ends_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:period_starts_on'],
-        ]);
+        ], self::MESSAGES);
         $this->authorizeBranch($request, (int) $data['branch_id']);
         $run = DB::transaction(function () use ($data, $request): PayrollRun {
             Branch::query()->lockForUpdate()->findOrFail($data['branch_id']);
@@ -92,7 +109,7 @@ class PayrollController extends Controller
                 ->whereDate('period_starts_on', $data['period_starts_on'])
                 ->whereDate('period_ends_on', $data['period_ends_on'])->exists()) {
                 throw ValidationException::withMessages([
-                    'period_starts_on' => 'A payroll run already exists for this branch and period.',
+                    'period_starts_on' => 'A payroll period with these dates already exists for this branch.',
                 ]);
             }
             $run = PayrollRun::query()->create([
@@ -104,7 +121,8 @@ class PayrollController extends Controller
             return $run;
         });
 
-        return redirect()->route('payroll.runs.show', $run)->with('status', 'Draft payroll run created. Add employees, then use Calculate to apply the branch attendance rules or enter lines manually.');
+        return redirect()->route('payroll.runs.show', $run)
+            ->with('toast', Toast::success('Draft period created', 'Add employees to continue.'));
     }
 
     public function storeItem(Request $request, PayrollRun $run): RedirectResponse
@@ -115,28 +133,38 @@ class PayrollController extends Controller
             'employee_code' => ['required', 'string', 'max:64'],
             'currency_code' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
         ]);
-        DB::transaction(function () use ($data, $request, $run): void {
+        [$employee, $compensation] = DB::transaction(function () use ($data, $request, $run): array {
             $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
             abort_unless($run->status === 'draft', 409);
             $employee = Employee::query()->visibleTo($request->user())
-                ->where('employee_code', $data['employee_code'])
-                ->where('branch_id', $run->branch_id)->firstOrFail();
+                ->where('employee_code', trim($data['employee_code']))
+                ->where('branch_id', $run->branch_id)->first();
+            if (! $employee) {
+                throw ValidationException::withMessages([
+                    'employee_code' => 'No employee with code "'.trim($data['employee_code']).'" in '.$run->branch()->value('name').'.',
+                ]);
+            }
             if ($run->items()->where('employee_id', $employee->id)->exists()) {
                 throw ValidationException::withMessages([
-                    'employee_code' => 'This employee is already included in the payroll period.',
+                    'employee_code' => $employee->full_name.' is already in this period.',
                 ]);
             }
             $compensation = $this->compensationFor($employee, $run);
             if ($compensation && strtoupper($data['currency_code']) !== $compensation->currency_code) {
                 throw ValidationException::withMessages([
-                    'currency_code' => 'The payroll item currency must match the employee salary record currency.',
+                    'currency_code' => 'Use '.$compensation->currency_code.', the currency of this employee\'s salary record.',
                 ]);
             }
             $this->createItem($run, $employee, $compensation, strtoupper($data['currency_code']));
             $this->recordEvent($request, $run, 'employee_added', 'employee_id='.$employee->id);
+
+            return [$employee, $compensation];
         });
 
-        return back()->with('status', 'Employee added with salary and reviewed-attendance snapshots. Enter each earning and deduction manually.');
+        return back()->with('toast', Toast::success(
+            "{$employee->full_name} added",
+            $compensation ? 'Calculate to fill the salary lines.' : 'No salary record for this period. Enter lines manually or add a salary record first.',
+        ));
     }
 
     /**
@@ -180,12 +208,18 @@ class PayrollController extends Controller
             return [$added, $skipped];
         });
 
-        $message = $added === 0 ? 'No employees were added.' : "Added {$added} employee(s). Use Calculate all employees to fill their salary lines.";
+        $addedText = $added === 1 ? '1 employee added' : "{$added} employees added";
         if ($skipped !== []) {
-            $message .= ' Skipped (no salary record for the period): '.implode(', ', $skipped).'.';
+            return back()->with('toast', Toast::warning(
+                $added === 0 ? 'No employees added' : $addedText.' · '.count($skipped).' skipped',
+                'No salary record for this period: '.implode(', ', $skipped).'.',
+            ));
+        }
+        if ($added === 0) {
+            return back()->with('toast', Toast::info('No employees added', 'Everyone eligible in this branch is already in this period.'));
         }
 
-        return back()->with('status', $message);
+        return back()->with('toast', Toast::success($addedText, 'Calculate to fill their salary lines.'));
     }
 
     private function compensationFor(Employee $employee, PayrollRun $run): ?EmployeeCompensationRecord
@@ -239,14 +273,15 @@ class PayrollController extends Controller
         $this->authorizePayrollManagement($request);
         $run = $this->visibleRun($request, $run);
         abort_unless($run->status === 'draft' && (int) $item->payroll_run_id === (int) $run->id, 404);
-        $data = $request->validate([
+        $bag = self::itemBag($item);
+        $data = $this->inBag($bag, $item, fn () => $request->validate([
             'component_type' => ['required', Rule::in(['earning', 'deduction'])],
             'name' => ['required', 'string', 'max:100'],
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999999.99', 'decimal:0,2'],
             'notes' => ['nullable', 'string', 'max:1000'],
-        ]);
+        ], self::MESSAGES));
 
-        DB::transaction(function () use ($data, $item, $request, $run): void {
+        $this->inBag($bag, $item, fn () => DB::transaction(function () use ($data, $item, $request, $run): void {
             $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
             abort_unless($run->status === 'draft', 409);
             $item = PayrollItem::query()->lockForUpdate()->findOrFail($item->id);
@@ -258,7 +293,7 @@ class PayrollController extends Controller
             [$earnings, $deductions] = $this->componentTotals($item);
             if ($deductions > $earnings) {
                 throw ValidationException::withMessages([
-                    'amount' => 'Total deductions cannot exceed total earnings. Correct the draft components before continuing.',
+                    'amount' => 'Deductions would be more than earnings for this employee. Lower the amount or add an earning first.',
                 ]);
             }
             $item->update([
@@ -267,9 +302,12 @@ class PayrollController extends Controller
                 'net_total' => $this->formatMinorUnits($earnings - $deductions),
             ]);
             $this->recordEvent($request, $run, 'component_added', 'payroll_item_id='.$item->id);
-        });
+        }));
 
-        return back()->with('status', 'Manual payroll component saved. Totals only sum explicitly entered components.');
+        return $this->backToItem($item)->with('toast', Toast::success(
+            ucfirst($data['component_type']).' added',
+            $data['name'].' · '.$item->currency_code.' '.number_format((float) $data['amount'], 2).' for '.self::itemName($item).'.',
+        ));
     }
 
     public function calculateItem(Request $request, PayrollRun $run, PayrollItem $item, AttendancePayrollCalculator $calculator): RedirectResponse
@@ -278,7 +316,7 @@ class PayrollController extends Controller
         $run = $this->visibleRun($request, $run);
         abort_unless($run->status === 'draft' && (int) $item->payroll_run_id === (int) $run->id, 404);
 
-        DB::transaction(function () use ($calculator, $item, $request, $run): void {
+        $this->inBag(self::itemBag($item), $item, fn () => DB::transaction(function () use ($calculator, $item, $request, $run): void {
             $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
             abort_unless($run->status === 'draft', 409);
             $item = PayrollItem::query()->lockForUpdate()->findOrFail($item->id);
@@ -290,7 +328,7 @@ class PayrollController extends Controller
             );
             if ($result['summary']['currency_code'] !== $item->currency_code) {
                 throw ValidationException::withMessages([
-                    'calculation' => 'The payroll item currency must match the employee salary record currency.',
+                    'calculation' => 'The salary record currency differs from this payroll line\'s currency.',
                 ]);
             }
 
@@ -315,7 +353,7 @@ class PayrollController extends Controller
             [$earnings, $deductions] = $this->componentTotals($item);
             if ($deductions > $earnings) {
                 throw ValidationException::withMessages([
-                    'calculation' => 'Deductions exceed earnings. Check the attendance entries, leave records and manual lines for this employee.',
+                    'calculation' => 'Deductions are more than earnings. Check this employee\'s attendance, leave and manual lines.',
                 ]);
             }
             $item->update([
@@ -325,9 +363,13 @@ class PayrollController extends Controller
                 'calculation_snapshot' => $result['summary'],
             ]);
             $this->recordEvent($request, $run, 'calculated', 'payroll_item_id='.$item->id);
-        });
+        }));
+        $item->refresh();
 
-        return back()->with('status', 'Salary, off-day and late lines calculated from attendance. Manual adjustments were kept.');
+        return $this->backToItem($item)->with('toast', Toast::success(
+            self::itemName($item).' calculated',
+            'Net '.$item->currency_code.' '.number_format((float) $item->net_total, 2).'. Manual lines were kept.',
+        ));
     }
 
     public function calculateRun(Request $request, PayrollRun $run, AttendancePayrollCalculator $calculator): RedirectResponse
@@ -336,19 +378,40 @@ class PayrollController extends Controller
         $run = $this->visibleRun($request, $run);
         abort_unless($run->status === 'draft', 409);
         $failed = [];
-        foreach ($run->items()->with('employee:id,employee_code')->get() as $item) {
+        $calculated = 0;
+        foreach ($run->items()->with('employee:id,employee_code,full_name')->orderBy('id')->get()->values() as $position => $item) {
             try {
                 $this->calculateItem($request, $run, $item, $calculator);
+                $calculated++;
             } catch (ValidationException $exception) {
-                $failed[] = ($item->employee?->employee_code ?? '#'.$item->id).': '.collect($exception->errors())->flatten()->first();
+                $failed[] = [
+                    'item' => $item,
+                    'message' => (string) collect($exception->errors())->flatten()->first(),
+                    'page' => intdiv($position, self::ITEMS_PER_PAGE) + 1,
+                ];
             }
         }
         if ($failed !== []) {
-            return back()->withErrors(['calculation' => $failed])
-                ->with('status', 'Calculated the other employees. Fix the listed employees and calculate again.');
+            $redirect = back();
+            foreach ($failed as $failure) {
+                $redirect = $redirect->withErrors(['calculation' => $failure['message']], self::itemBag($failure['item']));
+            }
+
+            return $redirect->with('toast', Toast::warning(
+                ($calculated === 1 ? '1 calculated' : "{$calculated} calculated").' · '.count($failed).' need attention',
+                'Fix these employees, then calculate again.',
+                array_map(fn (array $failure): array => [
+                    'label' => self::itemName($failure['item']),
+                    'text' => $failure['message'],
+                    'url' => route('payroll.runs.show', ['run' => $run, 'page' => $failure['page']]).'#item-'.$failure['item']->id,
+                ], $failed),
+            ));
         }
 
-        return back()->with('status', 'All employees in this period were calculated from attendance. Manual lines were kept.');
+        return back()->with('toast', Toast::success(
+            $calculated === 1 ? '1 employee calculated' : "{$calculated} employees calculated",
+            'Salary, off-day and late lines come from attendance. Manual lines were kept.',
+        ));
     }
 
     /**
@@ -360,12 +423,13 @@ class PayrollController extends Controller
         $this->authorizePayrollManagement($request);
         $run = $this->visibleRun($request, $run);
         abort_unless($run->status === 'draft' && (int) $item->payroll_run_id === (int) $run->id, 404);
-        $data = $request->validate([
+        $bag = 'advance'.(int) $request->input('advance_id');
+        $data = $this->inBag($bag, $item, fn () => $request->validate([
             'advance_id' => ['required', 'integer'],
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999999.99', 'decimal:0,2'],
-        ]);
+        ], self::MESSAGES));
 
-        DB::transaction(function () use ($data, $item, $request, $run): void {
+        $this->inBag($bag, $item, fn () => DB::transaction(function () use ($data, $item, $request, $run): void {
             $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
             abort_unless($run->status === 'draft', 409);
             $item = PayrollItem::query()->lockForUpdate()->findOrFail($item->id);
@@ -383,7 +447,7 @@ class PayrollController extends Controller
             $outstanding = $this->advanceOutstanding($advance);
             if ($this->minorUnits($data['amount']) > $outstanding) {
                 throw ValidationException::withMessages([
-                    'amount' => 'The deduction is more than the '.$this->formatMinorUnits($outstanding).' still owed on this advance (other unfinalized payrolls included).',
+                    'amount' => 'Only '.$this->formatMinorUnits($outstanding).' is still owed on this advance, counting other unfinalized payrolls.',
                 ]);
             }
             PayrollComponent::query()->create([
@@ -405,16 +469,19 @@ class PayrollController extends Controller
                 'net_total' => $this->formatMinorUnits($earnings - $deductions),
             ]);
             $this->recordEvent($request, $run, 'advance_deduction_added', 'payroll_item_id='.$item->id.';advance_id='.$advance->id);
-        });
+        }));
 
-        return back()->with('status', 'Advance deduction added. The repayment is recorded when this payroll is finalized.');
+        return $this->backToItem($item)->with('toast', Toast::success(
+            'Advance deduction added',
+            'The repayment is recorded when this payroll is finalized.',
+        ));
     }
 
     public function updatePolicy(Request $request, Branch $branch): RedirectResponse
     {
         abort_unless($request->user()->can('payroll.policy.manage'), 403);
         $this->authorizeBranch($request, (int) $branch->id);
-        $data = $request->validate([
+        $data = $request->validateWithBag('policy'.$branch->id, [
             'off_status_codes' => ['nullable', 'string', 'max:120', 'regex:/^\s*[A-Za-z0-9_-]+(\s*,\s*[A-Za-z0-9_-]+)*\s*$/'],
             'lates_per_deducted_day' => ['required', 'integer', 'min:1', 'max:31'],
             'allowed_off_days_per_month' => ['required', 'numeric', 'min:0', 'max:31', 'decimal:0,2'],
@@ -443,7 +510,10 @@ class PayrollController extends Controller
             'created_at' => now(),
         ]);
 
-        return back()->with('status', "Payroll rules saved for {$branch->name}. They apply the next time a draft is calculated.");
+        return back()->with('toast', Toast::success(
+            "Rules saved for {$branch->name}",
+            'They apply the next time a draft is calculated.',
+        ));
     }
 
     public function deleteComponent(Request $request, PayrollRun $run, PayrollItem $item, PayrollComponent $component): RedirectResponse
@@ -453,14 +523,14 @@ class PayrollController extends Controller
         abort_unless($run->status === 'draft' && (int) $item->payroll_run_id === (int) $run->id
             && (int) $component->payroll_item_id === (int) $item->id, 404);
 
-        DB::transaction(function () use ($component, $item, $request, $run): void {
+        $this->inBag(self::itemBag($item), $item, fn () => DB::transaction(function () use ($component, $item, $request, $run): void {
             $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
             abort_unless($run->status === 'draft', 409);
             $component->delete();
             [$earnings, $deductions] = $this->componentTotals($item);
             if ($deductions > $earnings) {
                 throw ValidationException::withMessages([
-                    'component' => 'This earning cannot be removed while deductions exceed remaining earnings.',
+                    'component' => 'This earning can\'t be removed: deductions would be more than the remaining earnings.',
                 ]);
             }
             $item->update([
@@ -469,9 +539,12 @@ class PayrollController extends Controller
                 'net_total' => $this->formatMinorUnits($earnings - $deductions),
             ]);
             $this->recordEvent($request, $run, 'component_removed', 'payroll_item_id='.$item->id);
-        });
+        }));
 
-        return back()->with('status', 'Draft component removed and totals recalculated.');
+        return $this->backToItem($item)->with('toast', Toast::success(
+            'Line removed',
+            $component->name.' was removed from '.self::itemName($item).'. Totals updated.',
+        ));
     }
 
     public function transition(Request $request, PayrollRun $run, string $action): RedirectResponse
@@ -492,15 +565,16 @@ class PayrollController extends Controller
             $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
             if ($action === 'review') {
                 abort_unless($run->status === 'draft' && $run->items()->exists(), 409);
-                abort_unless((int) $run->created_by !== (int) $request->user()->id, 403);
+                abort_unless((int) $run->created_by !== (int) $request->user()->id, 403, 'The person who created this payroll cannot review it.');
                 $run->update(['status' => 'reviewed', 'reviewed_by' => $request->user()->id, 'reviewed_at' => now()]);
             } elseif ($action === 'approve') {
                 abort_unless($run->status === 'reviewed', 409);
                 abort_unless((int) $run->created_by !== (int) $request->user()->id
-                    && (int) $run->reviewed_by !== (int) $request->user()->id, 403);
+                    && (int) $run->reviewed_by !== (int) $request->user()->id, 403, 'Approval must come from a user who did not create or review this payroll.');
                 $run->update(['status' => 'approved', 'approved_by' => $request->user()->id, 'approved_at' => now()]);
             } elseif ($action === 'finalize') {
-                abort_unless($run->status === 'approved' && (int) $run->approved_by !== (int) $request->user()->id, 409);
+                abort_unless($run->status === 'approved', 409);
+                abort_unless((int) $run->approved_by !== (int) $request->user()->id, 403, 'The approver cannot also finalize this payroll.');
                 $this->recordAdvanceRepayments($request, $run);
                 $run->update(['status' => 'finalized', 'finalized_by' => $request->user()->id, 'finalized_at' => now()]);
             } else {
@@ -511,7 +585,14 @@ class PayrollController extends Controller
             $this->recordEvent($request, $run, $action);
         });
 
-        return back()->with('status', 'Payroll run status updated.');
+        $run->refresh();
+
+        return back()->with('toast', match ($action) {
+            'review' => Toast::success('Marked as reviewed', 'Next: approval by a user who did not create or review it.'),
+            'approve' => Toast::success('Payroll approved', 'Next: finalization by a user other than the approver.'),
+            'finalize' => Toast::success('Payroll finalized', 'Totals are locked. Corrections are recorded as separate adjustments.'),
+            default => Toast::success('Marked as paid', 'Paid on '.$run->paid_on?->format('j M Y').'.'),
+        });
     }
 
     public function storeAdjustment(Request $request, PayrollRun $run, PayrollItem $item): RedirectResponse
@@ -520,10 +601,10 @@ class PayrollController extends Controller
         $run = $this->visibleRun($request, $run);
         abort_unless(in_array($run->status, ['finalized', 'paid'], true)
             && (int) $item->payroll_run_id === (int) $run->id, 404);
-        $data = $request->validate([
+        $data = $this->inBag('adjust'.$item->id, $item, fn () => $request->validate([
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999999.99', 'decimal:0,2'],
             'reason' => ['required', 'string', 'max:1000'],
-        ]);
+        ], self::MESSAGES));
         PayrollAdjustment::query()->create([
             ...$data,
             'payroll_item_id' => $item->id,
@@ -533,7 +614,10 @@ class PayrollController extends Controller
         ]);
         $this->recordEvent($request, $run, 'adjustment_recorded', 'payroll_item_id='.$item->id);
 
-        return back()->with('status', 'Adjustment recorded separately; the finalized payroll was not changed.');
+        return $this->backToItem($item)->with('toast', Toast::success(
+            'Adjustment recorded',
+            'Kept separately. The finalized payroll is unchanged.',
+        ));
     }
 
     public function slip(Request $request, PayrollRun $run, PayrollItem $item): Response
@@ -550,6 +634,46 @@ class PayrollController extends Controller
             ->setPaper('a4')
             ->setOptions(['isRemoteEnabled' => false, 'isPhpEnabled' => false, 'isJavascriptEnabled' => false])
             ->download('payslip-'.($item->employee_snapshot['employee_code'] ?? $item->employee->employee_code).'-'.$run->period_starts_on->format('Y-m-d').'.pdf');
+    }
+
+    /** Error bag for the forms of one employee line, so errors show beside that employee. */
+    public static function itemBag(PayrollItem $item): string
+    {
+        return 'item'.$item->id;
+    }
+
+    private static function itemName(PayrollItem $item): string
+    {
+        return (string) ($item->employee_snapshot['full_name'] ?? $item->employee?->full_name ?? 'Employee #'.$item->employee_id);
+    }
+
+    /**
+     * Runs $callback and files any validation error under $bag, returning
+     * the user to that employee's line.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    private function inBag(string $bag, PayrollItem $item, callable $callback): mixed
+    {
+        try {
+            return $callback();
+        } catch (ValidationException $exception) {
+            throw $exception->errorBag($bag)->redirectTo($this->itemUrl($item));
+        }
+    }
+
+    /** Back to the page the user came from, scrolled to this employee's line. */
+    private function backToItem(PayrollItem $item): RedirectResponse
+    {
+        return redirect()->to($this->itemUrl($item));
+    }
+
+    private function itemUrl(PayrollItem $item): string
+    {
+        return strtok(url()->previous(), '#').'#item-'.$item->id;
     }
 
     private function visibleRun(Request $request, PayrollRun $run): PayrollRun

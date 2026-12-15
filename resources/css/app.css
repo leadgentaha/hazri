@@ -347,6 +347,78 @@
     .stamp-stopped { color: var(--color-red-800); background: var(--color-red-50); }
     .stamp-neutral { color: var(--color-slate-600); background: var(--color-slate-100); }
 
+    .btn-danger {
+        background-color: var(--color-red-700);
+        color: #fff;
+    }
+
+    .btn-danger:hover {
+        background-color: var(--color-red-800);
+    }
+
+    .btn[aria-busy='true'] {
+        cursor: progress;
+        opacity: 0.7;
+    }
+
+    /* Toasts: a white card with a glazed tile marking the tone. */
+    .toast {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.75rem;
+        border: 1px solid var(--color-rule);
+        border-radius: 0.75rem;
+        background: #fff;
+        padding: 0.8rem 0.9rem;
+        box-shadow: 0 10px 30px -12px rgb(20 33 61 / 0.35);
+        animation: toast-in 180ms ease-out;
+    }
+
+    .toast[data-leaving] {
+        opacity: 0;
+        transform: translateY(-4px);
+        transition: opacity 200ms ease, transform 200ms ease;
+    }
+
+    .toast-tile {
+        margin-top: 0.2rem;
+        width: 0.85rem;
+        height: 0.85rem;
+        flex-shrink: 0;
+        border-radius: 3px;
+        transform: rotate(45deg);
+    }
+
+    .toast-success { border-left: 4px solid var(--color-tile-present); }
+    .toast-success .toast-tile { background: var(--color-tile-present); }
+    .toast-info { border-left: 4px solid var(--color-hazri-600); }
+    .toast-info .toast-tile { background: var(--color-hazri-600); }
+    .toast-warning { border-left: 4px solid var(--color-tile-late); }
+    .toast-warning .toast-tile { background: var(--color-tile-late); }
+    .toast-error { border-left: 4px solid var(--color-tile-absent); }
+    .toast-error .toast-tile { background: var(--color-tile-absent); }
+
+    @keyframes toast-in {
+        from { opacity: 0; transform: translateY(-6px); }
+        to { opacity: 1; transform: none; }
+    }
+
+    .confirm-dialog::backdrop {
+        background: rgb(14 35 80 / 0.45);
+    }
+
+    /* Inline field error under an input. */
+    .field-error {
+        margin-top: 0.25rem;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        color: var(--color-red-700);
+    }
+
+    [aria-invalid='true'] {
+        border-color: var(--color-red-600) !important;
+    }
+
     /* Faint girih lattice at the foot of the rail. */
     .rail-lattice {
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48' fill='none' stroke='%23ffffff' stroke-width='1'%3E%3Cpath d='M24 4l6 14 14 6-14 6-6 14-6-14-14-6 14-6z'/%3E%3Cpath d='M10 10l28 28M38 10L10 38' opacity='.5'/%3E%3C/svg%3E");

@@ -138,6 +138,8 @@
             @yield('content')
         </main>
     </div>
+    <x-toasts />
+    <x-confirm-dialog />
     @stack('scripts')
 </body>
 </html>
