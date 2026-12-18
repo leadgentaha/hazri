@@ -9,6 +9,7 @@ use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
+use App\Http\Controllers\BiometricDeviceController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeDocumentController;
@@ -194,6 +195,16 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::patch('/{status}', [ShiftController::class, 'updateStatus'])
             ->middleware('can:attendance.policy.manage')
             ->name('update');
+    });
+    Route::prefix('attendance/devices')->name('attendance.devices.')->group(function (): void {
+        Route::get('/', [BiometricDeviceController::class, 'index'])->middleware('can:attendance.view')->name('index');
+        Route::get('/bridge-script', [BiometricDeviceController::class, 'bridgeScript'])->middleware('can:attendance.view')->name('bridge-script');
+        Route::post('/', [BiometricDeviceController::class, 'store'])->middleware('can:attendance.policy.manage')->name('store');
+        Route::patch('/{device}', [BiometricDeviceController::class, 'update'])->middleware('can:attendance.policy.manage')->name('update');
+        Route::delete('/{device}', [BiometricDeviceController::class, 'destroy'])->middleware('can:attendance.policy.manage')->name('destroy');
+        Route::post('/{device}/test', [BiometricDeviceController::class, 'test'])->middleware('can:attendance.create')->name('test');
+        Route::post('/{device}/pull', [BiometricDeviceController::class, 'pull'])->middleware('can:attendance.create')->middleware('throttle:heavy')->name('pull');
+        Route::post('/{device}/ingest', [BiometricDeviceController::class, 'ingest'])->middleware('can:attendance.create')->middleware('throttle:heavy')->name('ingest');
     });
     Route::prefix('attendance')->name('attendance.')->group(function (): void {
         Route::get('/', [AttendanceController::class, 'index'])->middleware('can:attendance.view')->name('index');

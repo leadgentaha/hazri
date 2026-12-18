@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
@@ -38,7 +39,7 @@ class UserController extends Controller
         $branchId = isset($validated['branch_id']) ? (int) $validated['branch_id'] : null;
 
         $users = User::query()
-            ->with(['roles', 'branches'])
+            ->with(['roles.permissions:id,name', 'permissions:id,name', 'branches'])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
                 $query->where(function (Builder $query) use ($like): void {
@@ -61,9 +62,12 @@ class UserController extends Controller
             'super_admins' => User::query()->where('is_active', true)->whereHas('roles', fn (Builder $q) => $q->where('name', 'super-admin'))->count(),
         ];
 
+        $roles = Role::query()->where('guard_name', 'web')->with('permissions:id,name')->orderBy('name')->get();
+
         return view('admin.users.index', [
             'users' => $users,
-            'roles' => Role::query()->where('guard_name', 'web')->orderBy('name')->get(),
+            'roles' => $roles,
+            'permissionGroups' => $this->groupedPermissions(),
             'branches' => Branch::query()->where('is_active', true)->orderBy('name')->get(),
             'counts' => $counts,
             'filters' => [
@@ -80,7 +84,8 @@ class UserController extends Controller
         Gate::authorize('roles.manage');
 
         return view('admin.users.create', [
-            'roles' => Role::query()->where('guard_name', 'web')->orderBy('name')->get(),
+            'roles' => Role::query()->where('guard_name', 'web')->with('permissions:id,name')->orderBy('name')->get(),
+            'permissionGroups' => $this->groupedPermissions(),
             'branches' => Branch::query()->where('is_active', true)->orderBy('name')->get(),
         ]);
     }
@@ -89,27 +94,39 @@ class UserController extends Controller
     {
         Gate::authorize('roles.manage');
         $data = $request->validated();
-        $roles = Role::query()->where('guard_name', 'web')->whereKey($data['role_ids'])->with('permissions')->get();
+        $roles = Role::query()->where('guard_name', 'web')->whereKey($data['role_ids'] ?? [])->with('permissions')->get();
+        $permissions = Permission::query()->where('guard_name', 'web')->whereKey($data['permission_ids'] ?? [])->get();
         $branchIds = collect($data['branch_ids'] ?? [])->map(fn ($id) => (int) $id)->unique()->sort()->values();
-        $this->validateBranchScope($roles, $branchIds->all());
+        $this->validateBranchScope($roles, $permissions, $branchIds->all());
 
-        $user = DB::transaction(function () use ($data, $request, $roles, $branchIds): User {
+        $manualPassword = ($data['password_mode'] ?? 'invite') === 'manual' && ! empty($data['password']);
+
+        $user = DB::transaction(function () use ($data, $request, $roles, $permissions, $branchIds, $manualPassword): User {
             $user = User::query()->create([
                 'name' => $data['name'],
                 'email' => $data['email'],
-                'password' => Str::password(64),
+                'password' => $manualPassword ? $data['password'] : Str::password(64),
                 'is_active' => true,
             ]);
             $user->syncRoles($roles);
+            $user->syncPermissions($permissions);
             $user->branches()->sync($branchIds);
 
             $this->recordAudit($request, 'user.created', $user, [
                 'roles' => $roles->pluck('name')->sort()->values()->all(),
+                'permissions' => $permissions->pluck('name')->sort()->values()->all(),
                 'branch_ids' => $branchIds->all(),
+                'password_mode' => $manualPassword ? 'manual' : 'invite',
             ]);
 
             return $user;
         });
+
+        if ($manualPassword) {
+            return redirect()->route('admin.users.index')
+                ->with('status', 'User created with the specified password.')
+                ->with('toast', Toast::success('User created', $user->name.' can sign in immediately.'));
+        }
 
         $status = Password::sendResetLink(['email' => $user->email]);
         if ($status !== Password::RESET_LINK_SENT) {
@@ -127,18 +144,22 @@ class UserController extends Controller
     {
         abort_unless(! $user->is($request->user()), 422, 'You cannot change your own roles.');
 
-        $roleIds = $request->validated('role_ids');
+        $roleIds = $request->validated('role_ids') ?? [];
+        $permissionIds = $request->validated('permission_ids') ?? [];
         $roles = Role::query()->where('guard_name', 'web')->whereKey($roleIds)->with('permissions')->get();
+        $permissions = Permission::query()->where('guard_name', 'web')->whereKey($permissionIds)->get();
         $newRoleNames = $roles->pluck('name')->sort()->values()->all();
+        $newPermNames = $permissions->pluck('name')->sort()->values()->all();
         $branchIds = collect($request->validated('branch_ids') ?? [])->map(fn ($id) => (int) $id)->unique()->sort()->values();
-        $this->validateBranchScope($roles, $branchIds->all());
+        $this->validateBranchScope($roles, $permissions, $branchIds->all());
 
-        $changed = DB::transaction(function () use ($request, $user, $roles, $newRoleNames, $branchIds): bool {
+        $changed = DB::transaction(function () use ($request, $user, $roles, $permissions, $newRoleNames, $newPermNames, $branchIds): bool {
             $user->refresh();
             $oldRoleNames = $user->getRoleNames()->sort()->values()->all();
+            $oldPermNames = $user->getDirectPermissions()->pluck('name')->sort()->values()->all();
             $oldBranchIds = $user->branches()->pluck('branches.id')->map(fn ($id) => (int) $id)->sort()->values();
 
-            if ($oldRoleNames === $newRoleNames && $oldBranchIds->all() === $branchIds->all()) {
+            if ($oldRoleNames === $newRoleNames && $oldPermNames === $newPermNames && $oldBranchIds->all() === $branchIds->all()) {
                 return false;
             }
 
@@ -151,11 +172,14 @@ class UserController extends Controller
             }
 
             $user->syncRoles($roles);
+            $user->syncPermissions($permissions);
             $user->branches()->sync($branchIds);
 
             $this->recordAudit($request, 'user.roles.updated', $user, [
                 'before' => $oldRoleNames,
                 'after' => $newRoleNames,
+                'permissions_before' => $oldPermNames,
+                'permissions_after' => $newPermNames,
                 'branch_ids_before' => $oldBranchIds->all(),
                 'branch_ids_after' => $branchIds->all(),
             ]);
@@ -164,7 +188,7 @@ class UserController extends Controller
         });
 
         return back()->with('status', $changed ? 'User roles updated.' : 'User roles are unchanged.')
-            ->with('toast', $changed ? Toast::success('Access updated', $user->name.' roles and branches saved.') : Toast::info('No changes made'));
+            ->with('toast', $changed ? Toast::success('Access updated', $user->name.' roles, permissions and branches saved.') : Toast::info('No changes made'));
     }
 
     public function updateStatus(UpdateUserStatusRequest $request, User $user): RedirectResponse
@@ -226,18 +250,54 @@ class UserController extends Controller
 
     /**
      * @param  Collection<int, Role>  $roles
+     * @param  Collection<int, Permission>  $permissions
      * @param  list<int>  $branchIds
      */
-    private function validateBranchScope(Collection $roles, array $branchIds): void
+    private function validateBranchScope(Collection $roles, Collection $permissions, array $branchIds): void
     {
         $hasGlobalRole = $roles->contains(fn (Role $role): bool => in_array($role->name, ['super-admin', 'hr-admin'], true));
-        $hasEmployeeAccess = $roles->contains(fn (Role $role): bool => $role->hasPermissionTo('employees.view'));
+        $hasEmployeeAccess = $roles->contains(fn (Role $role): bool => $role->hasPermissionTo('employees.view'))
+            || $permissions->contains(fn (Permission $perm): bool => $perm->name === 'employees.view');
 
         if ($hasEmployeeAccess && ! $hasGlobalRole && $branchIds === []) {
             throw ValidationException::withMessages([
                 'branch_ids' => 'Assign at least one branch to users who access employee records.',
             ]);
         }
+    }
+
+    /**
+     * @return Collection<string, Collection<int, Permission>>
+     */
+    private function groupedPermissions(): Collection
+    {
+        $groupLabels = [
+            'dashboard' => 'Dashboard',
+            'attendance' => 'Attendance',
+            'shifts' => 'Shifts',
+            'leaves' => 'Leave requests',
+            'advances' => 'Advances',
+            'employees' => 'Employees',
+            'hiring' => 'Hiring',
+            'hiring-budget' => 'Hiring budgets',
+            'letters' => 'HR letters',
+            'payroll' => 'Payroll',
+            'organization' => 'Organization',
+            'users' => 'User management',
+            'roles' => 'Roles & permissions',
+            'audit' => 'Audit log',
+            'settings' => 'System settings',
+        ];
+
+        return Permission::query()
+            ->where('guard_name', 'web')
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->groupBy(function (Permission $permission) use ($groupLabels): string {
+                $prefix = explode('.', $permission->name)[0];
+
+                return $groupLabels[$prefix] ?? ucfirst($prefix);
+            });
     }
 
     /**

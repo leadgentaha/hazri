@@ -107,3 +107,148 @@ if (empDrawer && empDrawerBody) {
         });
     });
 }
+
+// 4. ZKTeco Devices: PC Ethernet Bridge detection, test connection, pull & drawer.
+const bridgeStatusEl = document.querySelector('[data-bridge-status]');
+if (bridgeStatusEl) {
+    const BRIDGE_URL = 'http://127.0.0.1:4375';
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+    const checkBridge = () => {
+        fetch(`${BRIDGE_URL}/health`)
+            .then((r) => (r.ok ? r.json() : Promise.reject()))
+            .then(() => {
+                bridgeStatusEl.textContent = 'PC Bridge connected';
+                bridgeStatusEl.className = 'stamp stamp-done shrink-0';
+            })
+            .catch(() => {
+                bridgeStatusEl.textContent = 'PC Bridge not running';
+                bridgeStatusEl.className = 'stamp stamp-waiting shrink-0';
+            });
+    };
+    checkBridge();
+
+    const showFeedback = (id, text, ok) => {
+        const el = document.querySelector(`[data-device-feedback="${id}"]`);
+        if (!el) return;
+        el.textContent = text;
+        el.className = `mt-2 rounded-lg px-3 py-2 text-xs ${ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`;
+        el.classList.remove('hidden');
+    };
+
+    document.querySelectorAll('[data-device-test]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const id = btn.dataset.id;
+            const orig = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Testing…';
+            try {
+                const useBridge = btn.dataset.mode === 'bridge';
+                const res = await fetch(useBridge ? `${BRIDGE_URL}/test` : btn.dataset.testUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', ...(useBridge ? {} : { 'X-CSRF-TOKEN': csrfToken }) },
+                    body: useBridge ? JSON.stringify({ ip: btn.dataset.ip, port: Number(btn.dataset.port), comm_key: Number(btn.dataset.commKey || 0) }) : '{}',
+                });
+                const data = await res.json().catch(() => ({}));
+                showFeedback(id, data.message || (res.ok ? 'Connected.' : 'Could not connect.'), res.ok && data.ok !== false);
+            } catch {
+                showFeedback(id, btn.dataset.mode === 'bridge' ? 'PC Bridge is not running on this PC. Download and run hazri-zkteco-bridge.mjs first.' : 'Network error.', false);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = orig;
+            }
+        });
+    });
+
+    document.querySelectorAll('[data-device-pull]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const id = btn.dataset.id;
+            const orig = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Pulling…';
+            try {
+                if (btn.dataset.mode === 'bridge') {
+                    const bRes = await fetch(`${BRIDGE_URL}/pull`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ip: btn.dataset.ip, port: Number(btn.dataset.port), comm_key: Number(btn.dataset.commKey || 0) }),
+                    });
+                    const bData = await bRes.json().catch(() => ({}));
+                    if (!bRes.ok || !bData.ok) throw new Error(bData.message || 'Could not pull from ZKTeco device via PC Bridge.');
+
+                    const iRes = await fetch(btn.dataset.ingestUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                        body: JSON.stringify({ serial_number: bData.serial_number, punches: bData.punches || [] }),
+                    });
+                    const iData = await iRes.json().catch(() => ({}));
+                    if (!iRes.ok || !iData.ok) throw new Error(iData.message || 'Failed to save punches to Hazri.');
+                    showFeedback(id, iData.message, true);
+                    window.setTimeout(() => window.location.reload(), 900);
+                } else {
+                    const res = await fetch(btn.dataset.pullUrl, {
+                        method: 'POST',
+                        headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || !data.ok) throw new Error(data.message || 'Could not reach ZKTeco device.');
+                    showFeedback(id, `${data.summary.received} punch(es) pulled · ${data.summary.attendance_created} created, ${data.summary.attendance_updated} updated.`, true);
+                    window.setTimeout(() => window.location.reload(), 900);
+                }
+            } catch (err) {
+                showFeedback(id, err.message, false);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = orig;
+            }
+        });
+    });
+
+    const devDialog = document.getElementById('device-drawer');
+    const devForm = devDialog?.querySelector('[data-device-form]');
+    if (devDialog && devForm) {
+        const heading = devDialog.querySelector('[data-device-heading]');
+        const methodInput = devDialog.querySelector('[data-device-method]');
+        const activeWrap = devDialog.querySelector('[data-device-active-wrap]');
+
+        document.querySelectorAll('[data-device-new]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                devForm.action = devForm.dataset.storeUrl;
+                if (methodInput) methodInput.value = 'POST';
+                if (heading) heading.textContent = 'Add ZKTeco device';
+                devForm.querySelector('[name="name"]').value = '';
+                devForm.querySelector('[name="ip_address"]').value = '192.168.1.201';
+                devForm.querySelector('[name="port"]').value = '4370';
+                devForm.querySelector('[name="protocol"]').value = 'tcp';
+                devForm.querySelector('[name="comm_key"]').value = '0';
+                devForm.querySelector('[name="connection_mode"]').value = 'bridge';
+                devForm.querySelector('[name="default_shift_id"]').value = '';
+                devForm.querySelector('[name="auto_create_attendance"]').checked = true;
+                if (activeWrap) activeWrap.hidden = true;
+                devDialog.showModal();
+            });
+        });
+
+        document.querySelectorAll('[data-device-edit]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                devForm.action = btn.dataset.action;
+                if (methodInput) methodInput.value = 'PATCH';
+                if (heading) heading.textContent = `Edit ${btn.dataset.name}`;
+                devForm.querySelector('[name="branch_id"]').value = btn.dataset.branch || '';
+                devForm.querySelector('[name="name"]').value = btn.dataset.name || '';
+                devForm.querySelector('[name="ip_address"]').value = btn.dataset.ip || '';
+                devForm.querySelector('[name="port"]').value = btn.dataset.port || '4370';
+                devForm.querySelector('[name="protocol"]').value = btn.dataset.protocol || 'tcp';
+                devForm.querySelector('[name="comm_key"]').value = btn.dataset.commKey || '0';
+                devForm.querySelector('[name="connection_mode"]').value = btn.dataset.mode || 'bridge';
+                devForm.querySelector('[name="default_shift_id"]').value = btn.dataset.shift || '';
+                devForm.querySelector('[name="auto_create_attendance"]').checked = btn.dataset.auto === '1';
+                if (activeWrap) {
+                    activeWrap.hidden = false;
+                    activeWrap.querySelector('[name="is_active"]').checked = btn.dataset.active === '1';
+                }
+                devDialog.showModal();
+            });
+        });
+    }
+}

@@ -135,7 +135,7 @@
             <p class="hidden text-sm text-ink-soft sm:block"><time datetime="{{ now()->toDateString() }}">{{ now()->format('l, j F Y') }}</time></p>
         </header>
 
-        <main id="main-content" tabindex="-1" class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-8 sm:py-8">
+        <main id="main-content" tabindex="-1" class="mx-auto w-full max-w-7xl overflow-x-hidden px-4 py-5 sm:px-8 sm:py-8">
             @yield('content')
         </main>
     </div>

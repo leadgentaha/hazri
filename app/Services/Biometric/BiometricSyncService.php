@@ -1,0 +1,234 @@
+<?php
+
+namespace App\Services\Biometric;
+
+use App\Models\AttendanceRecord;
+use App\Models\AttendanceRecordVersion;
+use App\Models\AttendanceStatusOption;
+use App\Models\AuditLog;
+use App\Models\BiometricAttendanceLog;
+use App\Models\BiometricDevice;
+use App\Models\Employee;
+use App\Models\EmployeeShiftAssignment;
+use App\Services\Payroll\AttendancePayrollCalculator;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+
+class BiometricSyncService
+{
+    public function __construct(
+        private readonly AttendancePayrollCalculator $calculator,
+    ) {}
+
+    /**
+     * Store raw punches idempotently and, if enabled, create/update attendance records.
+     *
+     * @param  list<array{device_user_id: string, punched_at: string, punch_state?: int, verify_mode?: int}>  $punches
+     * @return array{received: int, stored: int, matched_employees: int, attendance_created: int, attendance_updated: int}
+     */
+    public function ingest(BiometricDevice $device, array $punches, int $actorId, ?string $ipAddress = null): array
+    {
+        $employees = Employee::query()
+            ->where('branch_id', $device->branch_id)
+            ->where('status', 'active')
+            ->whereNull('archived_at')
+            ->get(['id', 'employee_code', 'branch_id', 'department_id']);
+
+        $lookup = [];
+        foreach ($employees as $emp) {
+            $lookup[strtolower(trim($emp->employee_code))] = $emp;
+            $lookup[(string) $emp->id] = $emp;
+            if (preg_match('/(\d+)$/', $emp->employee_code, $m)) {
+                $lookup[ltrim($m[1], '0') ?: '0'] = $emp;
+                $lookup[$m[1]] = $emp;
+            }
+        }
+
+        $storedLogs = [];
+        $matchedEmpIds = [];
+
+        DB::transaction(function () use ($device, $punches, $lookup, &$storedLogs, &$matchedEmpIds): void {
+            foreach ($punches as $punch) {
+                $uid = trim((string) ($punch['device_user_id'] ?? ''));
+                $punchedAt = CarbonImmutable::parse($punch['punched_at'])->format('Y-m-d H:i:s');
+                if ($uid === '') {
+                    continue;
+                }
+
+                $emp = $lookup[strtolower($uid)] ?? $lookup[ltrim($uid, '0') ?: '0'] ?? null;
+                if ($emp) {
+                    $matchedEmpIds[$emp->id] = true;
+                }
+
+                $existing = BiometricAttendanceLog::query()
+                    ->where('biometric_device_id', $device->id)
+                    ->where('device_user_id', $uid)
+                    ->where('punched_at', $punchedAt)
+                    ->first();
+
+                if ($existing) {
+                    if ($emp && ! $existing->employee_id) {
+                        $existing->update(['employee_id' => $emp->id]);
+                    }
+                    $storedLogs[] = $existing;
+
+                    continue;
+                }
+
+                $storedLogs[] = BiometricAttendanceLog::query()->create([
+                    'biometric_device_id' => $device->id,
+                    'employee_id' => $emp?->id,
+                    'device_user_id' => $uid,
+                    'punched_at' => $punchedAt,
+                    'punch_state' => (int) ($punch['punch_state'] ?? 0),
+                    'verify_mode' => (int) ($punch['verify_mode'] ?? 1),
+                    'created_at' => now(),
+                ]);
+            }
+        });
+
+        $created = 0;
+        $updated = 0;
+
+        if ($device->auto_create_attendance) {
+            [$created, $updated] = $this->syncLogsToAttendance($device, $storedLogs, $actorId);
+        }
+
+        $device->update([
+            'last_synced_at' => now(),
+            'last_sync_status' => 'ok',
+            'last_sync_message' => count($punches).' punch(es) processed; '.$created.' attendance created, '.$updated.' updated.',
+        ]);
+
+        AuditLog::query()->create([
+            'actor_id' => $actorId,
+            'event' => 'biometric.device_synced',
+            'subject_type' => BiometricDevice::class,
+            'subject_id' => $device->id,
+            'properties' => [
+                'received' => count($punches),
+                'attendance_created' => $created,
+                'attendance_updated' => $updated,
+            ],
+            'ip_address' => $ipAddress,
+            'created_at' => now(),
+        ]);
+
+        return [
+            'received' => count($punches),
+            'stored' => count($storedLogs),
+            'matched_employees' => count($matchedEmpIds),
+            'attendance_created' => $created,
+            'attendance_updated' => $updated,
+        ];
+    }
+
+    /**
+     * @param  list<BiometricAttendanceLog>  $logs
+     * @return array{0: int, 1: int}
+     */
+    private function syncLogsToAttendance(BiometricDevice $device, array $logs, int $actorId): array
+    {
+        $presentOption = AttendanceStatusOption::query()
+            ->where('branch_id', $device->branch_id)
+            ->where('is_active', true)
+            ->whereRaw('LOWER(code) = ?', ['present'])
+            ->first();
+
+        if (! $presentOption) {
+            return [0, 0];
+        }
+
+        $lateOption = AttendanceStatusOption::query()
+            ->where('branch_id', $device->branch_id)
+            ->where('is_active', true)
+            ->whereRaw('LOWER(code) = ?', ['late'])
+            ->first();
+
+        $grouped = collect($logs)
+            ->filter(fn (BiometricAttendanceLog $log) => $log->employee_id !== null)
+            ->groupBy(fn (BiometricAttendanceLog $log) => $log->employee_id.'|'.$log->punched_at->format('Y-m-d'));
+
+        $created = 0;
+        $updated = 0;
+
+        foreach ($grouped as $key => $dayLogs) {
+            [$employeeId, $workDate] = explode('|', $key);
+            $sorted = $dayLogs->sortBy('punched_at')->values();
+            $firstPunch = $sorted->first()->punched_at;
+            $lastPunch = $sorted->count() > 1 ? $sorted->last()->punched_at : null;
+
+            $assignment = EmployeeShiftAssignment::query()
+                ->where('employee_id', (int) $employeeId)
+                ->whereNull('cancelled_at')
+                ->whereDate('effective_from', '<=', $workDate)
+                ->where(fn (Builder $q) => $q->whereNull('effective_until')->orWhereDate('effective_until', '>=', $workDate))
+                ->with('shift')
+                ->first();
+
+            $shift = $assignment?->shift ?? $device->defaultShift;
+            if (! $shift || ! $shift->is_active) {
+                continue;
+            }
+
+            $checkIn = $firstPunch->format('H:i:s');
+            $checkOut = $lastPunch?->format('H:i:s');
+
+            $isLate = $lateOption !== null
+                && $this->calculator->minutesLate($checkIn, $shift->starts_at, (int) $shift->grace_period_minutes) > 0;
+            $statusOption = $isLate ? $lateOption : $presentOption;
+
+            DB::transaction(function () use ($device, $employeeId, $shift, $workDate, $checkIn, $checkOut, $statusOption, $sorted, $actorId, &$created, &$updated): void {
+                $record = AttendanceRecord::query()
+                    ->where('employee_id', (int) $employeeId)
+                    ->where('shift_id', $shift->id)
+                    ->whereDate('work_date', $workDate)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $record) {
+                    $record = AttendanceRecord::query()->create([
+                        'employee_id' => (int) $employeeId,
+                        'shift_id' => $shift->id,
+                        'status_option_id' => $statusOption->id,
+                        'work_date' => $workDate,
+                        'check_in' => $checkIn,
+                        'check_out' => $checkOut,
+                        'note' => 'Synced from ZKTeco: '.$device->name,
+                        'workflow_state' => 'entered',
+                        'entered_by' => $actorId,
+                    ]);
+                    AttendanceRecordVersion::query()->create([
+                        'attendance_record_id' => $record->id,
+                        'version_number' => 1,
+                        'action' => 'created',
+                        'snapshot' => [
+                            'employee_id' => $record->employee_id,
+                            'shift_id' => $record->shift_id,
+                            'work_date' => $workDate,
+                            'status_option_id' => $record->status_option_id,
+                            'check_in' => $record->check_in,
+                            'check_out' => $record->check_out,
+                            'note' => $record->note,
+                            'workflow_state' => 'entered',
+                        ],
+                        'actor_id' => $actorId,
+                        'created_at' => now(),
+                    ]);
+                    $created++;
+                } elseif (in_array($record->workflow_state, ['entered', 'returned'], true) && $checkOut && ! $record->check_out) {
+                    $record->update(['check_out' => $checkOut]);
+                    $updated++;
+                }
+
+                BiometricAttendanceLog::query()
+                    ->whereIn('id', $sorted->pluck('id'))
+                    ->whereNull('attendance_record_id')
+                    ->update(['attendance_record_id' => $record->id]);
+            });
+        }
+
+        return [$created, $updated];
+    }
+}

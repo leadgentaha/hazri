@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -186,6 +187,45 @@ class UserManagementTest extends TestCase
         ])->assertForbidden();
 
         $this->assertSame($originalPassword, $user->fresh()->password);
+    }
+
+    public function test_admin_can_create_user_with_specific_permissions_and_manual_password(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $branch = $this->createBranch('LHR');
+        $lettersView = Permission::findByName('letters.view', 'web');
+        $lettersIssue = Permission::findByName('letters.issue', 'web');
+
+        $this->actingAs($admin)
+            ->post(route('admin.users.store'), [
+                'name' => 'Custom Access User',
+                'email' => 'custom@example.com',
+                'password_mode' => 'manual',
+                'password' => 'CustomPass@123',
+                'password_confirmation' => 'CustomPass@123',
+                'permission_ids' => [$lettersView->id, $lettersIssue->id],
+                'branch_ids' => [$branch->id],
+            ])
+            ->assertRedirect(route('admin.users.index'));
+
+        $user = User::query()->where('email', 'custom@example.com')->firstOrFail();
+        $this->assertTrue(Hash::check('CustomPass@123', $user->password));
+        $this->assertTrue($user->can('letters.view'));
+        $this->assertTrue($user->can('letters.issue'));
+        $this->assertFalse($user->can('payroll.view'));
+
+        // Update specific permissions on existing user
+        $auditView = Permission::findByName('audit.view', 'web');
+        $this->actingAs($admin)
+            ->patch(route('admin.users.roles.update', $user), [
+                'permission_ids' => [$lettersView->id, $auditView->id],
+                'branch_ids' => [$branch->id],
+            ])
+            ->assertRedirect();
+
+        $user->refresh();
+        $this->assertTrue($user->can('audit.view'));
+        $this->assertFalse($user->can('letters.issue'));
     }
 
     private function createSuperAdmin(): User
