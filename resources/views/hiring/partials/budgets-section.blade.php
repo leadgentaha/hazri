@@ -10,7 +10,7 @@
             <h2 id="budgets-heading" class="text-base font-bold text-ink">Hiring budgets</h2>
             <p class="text-xs text-ink-soft">Budget utilization is reported from approved entries. No automatic budget cap or financial policy is assumed.</p>
         </div>
-        @if ($canManageBudgets)
+        @if ($canManageBudgets && ($tab ?? 'overview') === 'overview')
             <button type="button" data-dialog-open="new-budget-drawer" class="btn btn-quiet">
                 <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
                 Submit budget
@@ -38,7 +38,7 @@
         <div class="rounded-xl border border-rule bg-white px-6 py-10 text-center">
             <p class="font-semibold text-ink">No hiring budgets recorded.</p>
             <p class="mt-1 text-sm text-ink-soft">Submit a hiring budget to track recruitment commitments and actual spend.</p>
-            @if ($canManageBudgets)
+            @if ($canManageBudgets && ($tab ?? 'overview') === 'overview')
                 <button type="button" data-dialog-open="new-budget-drawer" class="btn btn-primary mt-4">Submit budget</button>
             @endif
         </div>

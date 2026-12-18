@@ -32,7 +32,7 @@
             @include('hiring.partials.tabs')
 
             <div class="flex flex-wrap gap-2">
-                @if ($canViewCandidates && $candidateStats['total'] > 0)
+                @if ($tab !== 'budgets' && $canViewCandidates && $candidateStats['total'] > 0)
                     <a href="{{ route('hiring.candidates.export', request()->except('page')) }}" class="btn btn-quiet">
                         <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>
                         Export CSV

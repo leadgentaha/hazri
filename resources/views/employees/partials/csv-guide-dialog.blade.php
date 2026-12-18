@@ -1,4 +1,4 @@
-<dialog id="csv-guide" data-dialog aria-labelledby="csv-guide-title"
+<dialog id="csv-guide" role="dialog" data-dialog aria-labelledby="csv-guide-title"
     class="drawer m-0 ml-auto h-dvh max-h-none w-full max-w-2xl border-l border-rule bg-white p-0 text-ink shadow-2xl">
     <div class="flex h-full flex-col">
         <header class="flex items-center justify-between border-b border-rule px-5 py-4">

@@ -227,6 +227,13 @@ document.querySelectorAll('form[data-auto-submit]').forEach((form) => {
             window.clearTimeout(timer);
             timer = window.setTimeout(() => form.requestSubmit(), 400);
         });
+        input.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                window.clearTimeout(timer);
+                form.requestSubmit();
+            }
+        });
     });
 });
 

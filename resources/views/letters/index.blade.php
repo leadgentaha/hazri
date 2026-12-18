@@ -172,7 +172,7 @@
                                     <span class="mt-0.5 block text-xs text-ink-soft">
                                         <span class="font-mono text-[0.75rem] text-ink">{{ $letter->document_number }}</span>
                                         · {{ \App\Models\HrLetterTemplate::typeLabel($letter->template?->letter_type) }}{{ $letter->template_version ? ' · v'.$letter->template_version : '' }}
-                                        @if ($letter->contains_salary) · <span title="Shows salary; needs salary permissions to open">Salary</span>@endif
+                                        @if ($letter->contains_salary && $letter->template?->letter_type !== 'salary') · <span title="Shows salary; needs salary permissions to open">Salary</span>@endif
                                     </span>
                                 </td>
                                 <td class="px-4 py-3 max-md:col-span-2 max-md:row-start-2 max-md:p-0">

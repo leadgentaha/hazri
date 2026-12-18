@@ -74,10 +74,6 @@ class HiringController extends Controller
                 ])
                 ->paginate(15, ['*'], 'candidates')
                 ->withQueryString();
-
-            foreach ($candidates as $candidate) {
-                $this->audit($request, 'hiring.candidate_viewed', $candidate, ['branch_id' => $candidate->branch_id]);
-            }
         }
 
         $budgetFilters = [

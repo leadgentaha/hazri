@@ -25,26 +25,32 @@ class PendingWork
     private array $memo = [];
 
     /**
+     * @param  list<int>|null  $branchScope
      * @return array<string, Collection<int, mixed>>
      */
-    public function sections(User $user): array
+    public function sections(User $user, ?array $branchScope = null): array
     {
-        $key = $this->memoKey($user);
+        $key = $this->memoKey($user).($branchScope !== null ? ':'.implode(',', $branchScope) : '');
         if (isset($this->memo[$key])) {
             return $this->memo[$key];
         }
-        $sections = $this->build($user);
-        Cache::put("pending-work:{$user->id}", collect($sections)->sum(fn ($rows) => $rows->count()), 60);
+        $sections = $this->build($user, $branchScope);
+        if ($branchScope === null) {
+            Cache::put("pending-work:{$user->id}", collect($sections)->sum(fn ($rows) => $rows->count()), 60);
+        }
 
         return $this->memo[$key] = $sections;
     }
 
     /**
+     * @param  list<int>|null  $branchScope
      * @return array<string, Collection<int, mixed>>
      */
-    private function build(User $user): array
+    private function build(User $user, ?array $branchScope = null): array
     {
-        $branchIds = $user->visibleBranchIds();
+        $branchIds = $branchScope !== null
+            ? array_values(array_intersect($user->visibleBranchIds(), $branchScope))
+            : $user->visibleBranchIds();
         $sections = [];
 
         foreach (['submitted' => 'attendance.review', 'entered' => 'attendance.submit'] as $state => $permission) {

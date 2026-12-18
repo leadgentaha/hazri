@@ -37,7 +37,7 @@ class DashboardController extends Controller
 
         $data = [
             'user' => $user,
-            'pending' => $pendingWork->sections($user),
+            'pending' => $pendingWork->sections($user, $selectedBranchId !== null ? $branchIds : null),
             'branches' => $branches,
             'selectedBranchId' => $selectedBranchId,
         ];
@@ -56,6 +56,7 @@ class DashboardController extends Controller
                 ->groupBy('branches.id', 'branches.name')->orderBy('branches.name')->get();
             $data['departmentDistribution'] = Employee::query()
                 ->visibleTo($user)
+                ->whereIn('employees.branch_id', $branchIds)
                 ->whereNull('employees.archived_at')
                 ->leftJoin('departments', 'departments.id', '=', 'employees.department_id')
                 ->leftJoin('branches as department_branches', 'department_branches.id', '=', 'departments.branch_id')

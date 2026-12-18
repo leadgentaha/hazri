@@ -103,7 +103,7 @@
                 <label for="att-shift" class="sr-only">Shift</label>
                 <select id="att-shift" name="shift_id" class="max-w-48 rounded-lg border-slate-300 text-sm">
                     <option value="">All shifts</option>
-                    @foreach ($shifts as $shift)<option value="{{ $shift->id }}" @selected(($filters['shift_id'] ?? '') == $shift->id)>{{ $shift->code }} · {{ $shift->name }}</option>@endforeach
+                    @foreach ($shifts as $shift)<option value="{{ $shift->id }}" @selected(($filters['shift_id'] ?? '') == $shift->id)>{{ $shift->branch->name }} · {{ $shift->code }} · {{ $shift->name }}</option>@endforeach
                 </select>
             </div>
             <div>
@@ -280,8 +280,8 @@
             @endphp
             <div class="flex flex-wrap items-start justify-between gap-4 border-b border-rule px-5 py-4">
                 <div>
-                    <h2 class="font-semibold">Not marked yet</h2>
-                    <p class="mt-0.5 max-w-2xl text-xs text-ink-soft">Employees scheduled on this date with no entry. Payroll counts a day left unmarked as an off day, so mark everyone who came in.</p>
+                    <h2 class="font-semibold">Scheduled roster · {{ $unmarkedTotal }} not marked</h2>
+                    <p class="mt-0.5 max-w-2xl text-xs text-ink-soft">Employees scheduled on this date. Payroll counts a day left unmarked as an off day, so mark everyone who came in.</p>
                 </div>
                 @if ($canCreate && $unmarkedOnPage->isNotEmpty())
                     <form method="POST" action="{{ route('attendance.present.store') }}" data-confirm="Mark {{ $unmarkedOnPage->count() }} employee(s) present for {{ $parsedDate->format('j M Y') }}?">

@@ -192,13 +192,19 @@
                         <h3 id="trend-heading" class="font-bold">Last 7 days attendance</h3>
                         <p class="text-xs text-ink-soft">Click any day to open its attendance register.</p>
                     </div>
-                    <a href="{{ route('attendance.reports.monthly') }}" class="text-sm font-semibold text-hazri-700 underline-offset-4 hover:underline">Full analytics</a>
+                    <div class="flex flex-wrap items-center gap-3 text-xs text-ink-soft">
+                        @if (collect($weeklyTrend)->sum('present') > 0)<span class="inline-flex items-center gap-1"><span class="tile size-2.5 tile-present" aria-hidden="true"></span>Present</span>@endif
+                        @if (collect($weeklyTrend)->sum('late') > 0)<span class="inline-flex items-center gap-1"><span class="tile size-2.5 tile-late" aria-hidden="true"></span>Late</span>@endif
+                        @if (collect($weeklyTrend)->sum('leave') > 0)<span class="inline-flex items-center gap-1"><span class="tile size-2.5 tile-leave" aria-hidden="true"></span>Leave</span>@endif
+                        @if (collect($weeklyTrend)->sum('absent') > 0)<span class="inline-flex items-center gap-1"><span class="tile size-2.5 tile-absent" aria-hidden="true"></span>Absent</span>@endif
+                        <a href="{{ route('attendance.reports.monthly', array_filter(['branch_id' => $selectedBranchId])) }}" class="ml-1 font-semibold text-hazri-700 underline-offset-4 hover:underline">Full analytics</a>
+                    </div>
                 </div>
                 @php $maxTrend = max(1, collect($weeklyTrend)->max('total')); @endphp
                 <div class="mt-4 grid grid-cols-7 gap-2 sm:gap-3">
                     @foreach ($weeklyTrend as $day)
                         @php $h = $day['total'] > 0 ? max(12, round(($day['total'] / $maxTrend) * 100)) : 4; @endphp
-                        <a href="{{ route('attendance.index', ['date' => $day['date']]) }}"
+                        <a href="{{ route('attendance.index', array_filter(['date' => $day['date'], 'branch_id' => $selectedBranchId])) }}"
                             class="group flex flex-col items-center rounded-lg border border-transparent p-2 hover:border-rule hover:bg-slate-50"
                             title="{{ $day['day_num'] }}: {{ $day['present'] }} present, {{ $day['late'] }} late, {{ $day['leave'] }} leave, {{ $day['absent'] }} absent">
                             <div class="flex h-24 w-full items-end justify-center">

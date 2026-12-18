@@ -298,7 +298,7 @@
                                 <td class="px-3 py-3 text-right tabular max-md:hidden">{{ $summary['worked_days'] ?? '—' }}</td>
                                 <td class="px-3 py-3 text-right tabular max-md:hidden">
                                     @if ($summary)
-                                        <span @class(['font-semibold text-tile-absent' => ($summary['extra_off_days'] ?? 0) > 0])>{{ $summary['off_days'] }}</span><span class="text-ink-soft"> / {{ $summary['allowed_off_days'] }}</span>
+                                        <span @class(['font-semibold text-tile-absent' => ($summary['extra_off_days'] ?? 0) > 0])>{{ $summary['off_days'] ?? 0 }}</span><span class="text-ink-soft"> / {{ $summary['allowed_off_days'] ?? 0 }}</span>
                                     @else — @endif
                                 </td>
                                 <td class="px-3 py-3 text-right tabular max-md:hidden">{{ $summary['late_count'] ?? '—' }}</td>

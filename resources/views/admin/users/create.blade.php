@@ -48,7 +48,7 @@
                             <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-rule p-3 hover:bg-slate-50 has-[:checked]:border-hazri-600 has-[:checked]:bg-hazri-50">
                                 <input type="checkbox" name="role_ids[]" value="{{ $role->id }}" @checked(in_array($role->id, $selectedRoleIds, true)) class="mt-0.5">
                                 <span>
-                                    <span class="block text-sm font-medium">{{ str($role->name)->replace('-', ' ')->title() }}</span>
+                                    <span class="block text-sm font-medium">{{ str($role->name)->replace('-', ' ')->title()->replace('Hr ', 'HR ') }}</span>
                                     <span class="block text-xs text-ink-soft">{{ $role->name }}</span>
                                 </span>
                             </label>

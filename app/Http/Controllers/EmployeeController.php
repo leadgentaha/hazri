@@ -336,15 +336,15 @@ class EmployeeController extends Controller
 
         $leaveSummary = [
             'count' => $employee->leaveRequests()->count(),
-            'recent' => $employee->leaveRequests()->orderByDesc('starts_on')->limit(3)->get(['id', 'leave_type', 'starts_on', 'ends_on', 'status']),
+            'recent' => $employee->leaveRequests()->with('leaveType:id,name')->orderByDesc('starts_on')->limit(3)->get(['id', 'leave_type_id', 'starts_on', 'ends_on', 'status']),
         ];
         $advanceSummary = [
             'count' => $employee->advances()->count(),
-            'recent' => $employee->advances()->orderByDesc('issued_on')->limit(3)->get(['id', 'currency_code', 'amount', 'issued_on', 'status']),
+            'recent' => $employee->advances()->orderByDesc('created_at')->limit(3)->get(['id', 'currency_code', 'requested_amount', 'created_at', 'status']),
         ];
         $letterSummary = [
             'count' => $employee->letters()->count(),
-            'recent' => $employee->letters()->orderByDesc('issued_at')->limit(3)->get(['id', 'title', 'document_number', 'status', 'issued_at']),
+            'recent' => $employee->letters()->orderByDesc('issued_on')->limit(3)->get(['id', 'title', 'document_number', 'status', 'issued_on']),
         ];
 
         $hasDependentRecords = $this->hasDependentRecords($employee);
