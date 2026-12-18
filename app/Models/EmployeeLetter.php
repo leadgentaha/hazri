@@ -34,4 +34,14 @@ class EmployeeLetter extends Model
     {
         return $this->belongsTo(HrLetterTemplate::class, 'template_id');
     }
+
+    public function issuer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'issued_by');
+    }
+
+    public function revoker(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'revoked_by');
+    }
 }

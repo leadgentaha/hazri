@@ -8,6 +8,20 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Candidate extends Model
 {
+    public const STAGES = [
+        'applied' => 'Applied',
+        'screening' => 'Screening',
+        'interview' => 'Interview',
+        'offer' => 'Offer',
+        'hired' => 'Hired',
+        'rejected' => 'Rejected',
+        'withdrawn' => 'Withdrawn',
+    ];
+
+    public const ACTIVE_STAGES = ['applied', 'screening', 'interview', 'offer'];
+
+    public const MANUAL_STAGES = ['applied', 'screening', 'interview', 'offer', 'rejected', 'withdrawn'];
+
     protected $fillable = [
         'branch_id', 'department_id', 'designation_id', 'full_name', 'email', 'phone',
         'applied_on', 'source', 'experience_years', 'expected_salary', 'currency_code',

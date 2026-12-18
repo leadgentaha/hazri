@@ -18,17 +18,23 @@ use App\Models\EmployeeShiftAssignment;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\Payroll\AttendancePayrollCalculator;
+use App\Support\Toast;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttendanceController extends Controller
 {
+    public const WORKFLOW_STATES = ['entered', 'submitted', 'reviewed', 'returned'];
+
+    private const SORTS = ['shift', 'name', 'code', 'status', 'workflow'];
+
     public function index(Request $request): View
     {
         $filters = $request->validate([
@@ -37,34 +43,58 @@ class AttendanceController extends Controller
             'department_id' => ['nullable', 'integer'],
             'employee_id' => ['nullable', 'integer'],
             'shift_id' => ['nullable', 'integer'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'workflow_state' => ['nullable', Rule::in(self::WORKFLOW_STATES)],
+            'status_code' => ['nullable', 'string', 'max:50'],
+            'sort' => ['nullable', Rule::in(self::SORTS)],
         ]);
         $date = $filters['date'] ?? today()->format('Y-m-d');
+        $sort = $filters['sort'] ?? 'shift';
         $branchIds = $request->user()->visibleBranchIds();
         $this->authorizeSelectedBranch($request->user(), $filters['branch_id'] ?? null);
         $this->authorizeSelectedShift($request->user(), $filters['shift_id'] ?? null);
         $this->authorizeSelectedDepartment($request->user(), $filters['department_id'] ?? null);
 
-        $dayRecords = $this->dayRecords($request->user(), $filters, $date);
-        $stateCounts = (clone $dayRecords)->selectRaw('workflow_state, COUNT(*) as total')->groupBy('workflow_state')->pluck('total', 'workflow_state');
-        $recordQuery = $dayRecords
-            ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'shift:id,code,name', 'statusOption:id,branch_id,code,label', 'reviewedBy:id,name'])
-            ->orderBy('shift_id')
-            ->orderBy('employee_id')
+        $dayBase = $this->dayRecords($request->user(), $filters, $date);
+        $stateCounts = (clone $dayBase)
+            ->selectRaw('workflow_state, COUNT(*) as total')
+            ->groupBy('workflow_state')
+            ->pluck('total', 'workflow_state');
+
+        $statusBreakdown = (clone $dayBase)
+            ->join('attendance_status_options', 'attendance_status_options.id', '=', 'attendance_records.status_option_id')
+            ->select('attendance_status_options.code', 'attendance_status_options.label', DB::raw('COUNT(*) as total'))
+            ->groupBy('attendance_status_options.code', 'attendance_status_options.label')
+            ->orderByDesc('total')
+            ->get();
+
+        $filteredRecords = $this->applyRecordFilters(clone $dayBase, $filters);
+        $recordQuery = $this->sortRecords($filteredRecords, $sort)
+            ->with([
+                'employee:id,employee_code,full_name,branch_id,department_id',
+                'employee.branch:id,name',
+                'employee.department:id,name',
+                'shift:id,code,name',
+                'statusOption:id,branch_id,code,label',
+                'reviewedBy:id,name',
+            ])
             ->paginate(25)
             ->withQueryString();
 
         $weekday = CarbonImmutable::parse($date)->dayOfWeekIso;
-        $unmarkedAssignments = EmployeeShiftAssignment::query()
+        $search = trim((string) ($filters['search'] ?? ''));
+        $unmarkedQuery = EmployeeShiftAssignment::query()
             ->whereNull('cancelled_at')
             ->whereDate('effective_from', '<=', $date)
             ->where(fn (Builder $query) => $query->whereNull('effective_until')->orWhereDate('effective_until', '>=', $date))
-            ->whereHas('employee', function (Builder $query) use ($request, $filters): void {
+            ->whereHas('employee', function (Builder $query) use ($request, $filters, $search): void {
                 $query->visibleTo($request->user())
                     ->where('status', 'active')
                     ->whereNull('archived_at')
                     ->when($filters['branch_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('branch_id', $id))
                     ->when($filters['department_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('department_id', $id))
-                    ->when($filters['employee_id'] ?? null, fn (Builder $builder, int $id) => $builder->whereKey($id));
+                    ->when($filters['employee_id'] ?? null, fn (Builder $builder, int $id) => $builder->whereKey($id))
+                    ->when($search !== '', fn (Builder $builder) => $this->applyEmployeeSearch($builder, $search));
             })
             ->whereHas('shift', function (Builder $query) use ($branchIds, $filters, $weekday): void {
                 $query->whereIn('branch_id', $branchIds)
@@ -72,7 +102,13 @@ class AttendanceController extends Controller
                     ->whereJsonContains('scheduled_weekdays', $weekday)
                     ->when($filters['branch_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('branch_id', $id))
                     ->when($filters['shift_id'] ?? null, fn (Builder $builder, int $id) => $builder->whereKey($id));
-            })
+            });
+
+        $unmarkedTotal = (clone $unmarkedQuery)
+            ->whereDoesntHave('employee.attendanceRecords', fn (Builder $q) => $q->whereDate('work_date', $date)->whereColumn('attendance_records.shift_id', 'employee_shift_assignments.shift_id'))
+            ->count();
+
+        $unmarkedAssignments = $unmarkedQuery
             ->with([
                 'employee:id,employee_code,full_name,branch_id,department_id',
                 'employee.attendanceRecords' => fn ($query) => $query->whereDate('work_date', $date),
@@ -82,25 +118,63 @@ class AttendanceController extends Controller
             ->paginate(25, ['*'], 'unmarked')
             ->withQueryString();
 
+        $statusOptions = AttendanceStatusOption::query()
+            ->whereIn('branch_id', $branchIds)
+            ->where('is_active', true)
+            ->orderBy('label')
+            ->get();
+
+        $activeEmployeesCount = Employee::query()
+            ->visibleTo($request->user())
+            ->where('status', 'active')
+            ->whereNull('archived_at')
+            ->when($filters['branch_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('branch_id', $id))
+            ->when($filters['department_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('department_id', $id))
+            ->count();
+
+        $unassignedActiveCount = Employee::query()
+            ->visibleTo($request->user())
+            ->where('status', 'active')
+            ->whereNull('archived_at')
+            ->when($filters['branch_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('branch_id', $id))
+            ->when($filters['department_id'] ?? null, fn (Builder $builder, int $id) => $builder->where('department_id', $id))
+            ->whereDoesntHave('shiftAssignments', fn (Builder $q) => $q
+                ->whereNull('cancelled_at')
+                ->whereDate('effective_from', '<=', $date)
+                ->where(fn (Builder $end) => $end->whereNull('effective_until')->orWhereDate('effective_until', '>=', $date)))
+            ->count();
+
+        $shiftsQuery = Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true);
+        $shiftsCount = (clone $shiftsQuery)->count();
+
         return view('attendance.index', [
             'date' => $date,
+            'sort' => $sort,
             'filters' => $filters,
             'records' => $recordQuery,
             'unmarkedAssignments' => $unmarkedAssignments,
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
             'departments' => Department::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
-            'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
-            'statusOptions' => AttendanceStatusOption::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('label')->get(),
+            'shifts' => $shiftsQuery->with('branch:id,name')->orderBy('name')->get(),
+            'statusOptions' => $statusOptions,
+            'statusBreakdown' => $statusBreakdown,
             'canCreate' => $request->user()->can('attendance.create'),
             'enteredCount' => (int) ($stateCounts['entered'] ?? 0),
             'submittedCount' => (int) ($stateCounts['submitted'] ?? 0),
+            'reviewedCount' => (int) ($stateCounts['reviewed'] ?? 0),
+            'returnedCount' => (int) ($stateCounts['returned'] ?? 0),
+            'markedTotal' => (int) $stateCounts->sum(),
+            'unmarkedTotal' => $unmarkedTotal,
+            'activeEmployeesCount' => $activeEmployeesCount,
+            'unassignedActiveCount' => $unassignedActiveCount,
+            'shiftsCount' => $shiftsCount,
+            'statusOptionsCount' => $statusOptions->count(),
         ]);
     }
 
     /**
-     * Submits every entered record, or marks every submitted record reviewed,
-     * for one work date within the filters shown on the daily screen. Each
-     * record gets its own version entry and audit event, as when done singly.
+     * Submits entered records, or marks submitted records reviewed, either for
+     * selected record IDs or for every matching record on the work date.
      */
     public function bulkTransition(Request $request, string $action): RedirectResponse
     {
@@ -112,15 +186,22 @@ class AttendanceController extends Controller
             'department_id' => ['nullable', 'integer'],
             'employee_id' => ['nullable', 'integer'],
             'shift_id' => ['nullable', 'integer'],
+            'record_ids' => ['nullable', 'array', 'max:200'],
+            'record_ids.*' => ['integer'],
         ]);
         $this->authorizeSelectedBranch($request->user(), $filters['branch_id'] ?? null);
         $this->authorizeSelectedShift($request->user(), $filters['shift_id'] ?? null);
         $this->authorizeSelectedDepartment($request->user(), $filters['department_id'] ?? null);
         [$from, $to, $event] = $action === 'submit' ? ['entered', 'submitted', 'attendance.submitted'] : ['submitted', 'reviewed', 'attendance.reviewed'];
 
-        $count = DB::transaction(function () use ($request, $filters, $from, $to, $event): int {
-            $records = $this->dayRecords($request->user(), $filters, $filters['date'])
-                ->where('workflow_state', $from)->lockForUpdate()->get();
+        $selectedIds = array_values(array_unique(array_map('intval', $filters['record_ids'] ?? [])));
+
+        $count = DB::transaction(function () use ($request, $filters, $from, $to, $event, $selectedIds): int {
+            $query = $this->dayRecords($request->user(), $filters, $filters['date'])
+                ->where('workflow_state', $from)
+                ->when($selectedIds !== [], fn (Builder $q) => $q->whereIn('id', $selectedIds));
+
+            $records = $query->lockForUpdate()->get();
             foreach ($records as $record) {
                 $this->appendVersion($record, $to, $request->user()->id);
                 $record->update($to === 'submitted'
@@ -133,8 +214,100 @@ class AttendanceController extends Controller
         });
 
         $message = $action === 'submit' ? "Submitted {$count} record(s) for review." : "Marked {$count} record(s) as reviewed.";
+        $redirectParams = array_filter(array_intersect_key($filters, array_flip(['date', 'branch_id', 'department_id', 'employee_id', 'shift_id'])), fn ($value) => $value !== null);
 
-        return redirect()->route('attendance.index', array_filter($filters, fn ($value) => $value !== null))->with('status', $message);
+        return redirect()->route('attendance.index', $redirectParams)
+            ->with('status', $message)
+            ->with('toast', Toast::success($action === 'submit' ? 'Submitted for review' : 'Marked reviewed', $message));
+    }
+
+    /**
+     * Manual bulk adjustment for selected entered or returned records.
+     */
+    public function bulkAdjust(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->can('attendance.update'), 403);
+        $data = $request->validateWithBag('bulkAdjust', [
+            'record_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'record_ids.*' => ['integer'],
+            'status_code' => ['nullable', 'string', 'max:50'],
+            'check_in' => ['nullable', 'date_format:H:i'],
+            'check_out' => ['nullable', 'date_format:H:i'],
+            'note' => ['nullable', 'string', 'max:5000'],
+            'correction_reason' => ['required', 'string', 'min:3', 'max:2000'],
+            'redirect_to' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if (empty($data['status_code']) && empty($data['check_in']) && empty($data['check_out']) && ! array_key_exists('note', $data)) {
+            throw ValidationException::withMessages([
+                'status_code' => 'Choose a status, time, or note to adjust.',
+            ])->errorBag('bulkAdjust');
+        }
+
+        $ids = array_values(array_unique(array_map('intval', $data['record_ids'])));
+        $updated = 0;
+        $skipped = 0;
+
+        DB::transaction(function () use ($request, $data, $ids, &$updated, &$skipped): void {
+            $records = $this->visibleRecords($request->user())
+                ->whereIn('id', $ids)
+                ->with('employee:id,branch_id')
+                ->lockForUpdate()
+                ->get();
+
+            $statusByBranch = [];
+            if (! empty($data['status_code'])) {
+                $statusByBranch = AttendanceStatusOption::query()
+                    ->whereIn('branch_id', $records->pluck('employee.branch_id')->unique())
+                    ->where('is_active', true)
+                    ->whereRaw('LOWER(code) = ?', [strtolower($data['status_code'])])
+                    ->get()
+                    ->keyBy('branch_id');
+            }
+
+            foreach ($records as $record) {
+                if (! in_array($record->workflow_state, ['entered', 'returned'], true)) {
+                    $skipped++;
+
+                    continue;
+                }
+
+                $newStatusId = $record->status_option_id;
+                if (! empty($data['status_code'])) {
+                    $branchStatus = $statusByBranch->get($record->employee->branch_id);
+                    if (! $branchStatus) {
+                        $skipped++;
+
+                        continue;
+                    }
+                    $newStatusId = $branchStatus->id;
+                }
+
+                $this->appendVersion($record, 'corrected', $request->user()->id, $data['correction_reason']);
+                $record->update([
+                    'status_option_id' => $newStatusId,
+                    'check_in' => $data['check_in'] ?? $record->check_in,
+                    'check_out' => $data['check_out'] ?? $record->check_out,
+                    'note' => isset($data['note']) && $data['note'] !== '' ? $data['note'] : $record->note,
+                    'workflow_state' => 'entered',
+                    'submitted_at' => null,
+                ]);
+                $this->recordAudit($request, 'attendance.corrected', $record, [
+                    'status_option_id' => $newStatusId,
+                    'reason_recorded' => true,
+                    'bulk' => true,
+                ]);
+                $updated++;
+            }
+        });
+
+        $toast = $updated > 0
+            ? Toast::success("Adjusted {$updated} ".str('record')->plural($updated), $skipped > 0 ? "Skipped {$skipped} locked or incompatible record(s)." : 'All changes recorded in version history.')
+            : Toast::warning('No records adjusted', 'Selected records must be in entered or returned state with a matching branch status.');
+
+        $redirect = $this->safeRedirectUrl($request->input('redirect_to')) ?? route('attendance.index');
+
+        return redirect()->to($redirect)->with('toast', $toast);
     }
 
     /**
@@ -216,13 +389,13 @@ class AttendanceController extends Controller
         });
 
         return redirect()->route('attendance.index', ['date' => $data['work_date']])
-            ->with('status', 'Manual attendance record entered.');
+            ->with('status', 'Manual attendance record entered.')
+            ->with('toast', Toast::success('Attendance recorded', $employee->full_name.' marked '.$status->label.'.'));
     }
 
     /**
      * Mark several unmarked roster rows as present in one go, using each
-     * branch's "present" status. Rows that already have a record, are not
-     * assigned to the shift, or whose branch has no "present" status are skipped.
+     * branch's "present" status.
      */
     public function storePresent(Request $request): RedirectResponse
     {
@@ -283,7 +456,9 @@ class AttendanceController extends Controller
             $message .= " Skipped {$skipped}: already recorded, not assigned to that shift, or the branch has no status with the code \"present\".";
         }
 
-        return redirect()->route('attendance.index', ['date' => $data['work_date']])->with('status', $message);
+        return redirect()->route('attendance.index', ['date' => $data['work_date']])
+            ->with('status', $message)
+            ->with('toast', Toast::success("Marked {$created} present", $skipped > 0 ? "Skipped {$skipped} row(s)." : null));
     }
 
     public function show(Request $request, AttendanceRecord $record): View
@@ -304,10 +479,14 @@ class AttendanceController extends Controller
             ->where(fn (Builder $query) => $query->where('is_active', true)->orWhereKey($record->status_option_id))
             ->orderBy('label')
             ->get();
+        $statusLabels = AttendanceStatusOption::query()
+            ->where('branch_id', $record->employee->branch_id)
+            ->pluck('label', 'id');
 
         return view('attendance.show', [
             'record' => $record,
             'statuses' => $statuses,
+            'statusLabels' => $statusLabels,
             'canUpdate' => $request->user()->can('attendance.update')
                 && in_array($record->workflow_state, ['entered', 'returned'], true),
             'canSubmit' => $request->user()->can('attendance.submit') && $record->workflow_state === 'entered',
@@ -347,8 +526,11 @@ class AttendanceController extends Controller
             ]);
         });
 
-        return redirect()->route('attendance.show', $record)
-            ->with('status', 'Correction saved. The record is ready for submission.');
+        $redirect = $this->safeRedirectUrl($request->input('redirect_to')) ?? route('attendance.show', $record);
+
+        return redirect()->to($redirect)
+            ->with('status', 'Correction saved. The record is ready for submission.')
+            ->with('toast', Toast::success('Adjustment saved', 'Correction recorded in encrypted version history.'));
     }
 
     public function submit(Request $request, AttendanceRecord $record): RedirectResponse
@@ -405,34 +587,178 @@ class AttendanceController extends Controller
     public function monthly(Request $request, AttendancePayrollCalculator $calculator): View
     {
         $filters = $this->validateReportFilters($request);
-        $month = $filters['month'] ?? now()->format('Y-m');
-        $query = $this->monthlyQuery($request->user(), $filters, $month);
-        $start = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01');
-        $summary = (clone $query)
+        [$month, $start, $end, $usingCustomRange] = $this->resolvePeriod($filters);
+
+        $baseQuery = $this->periodQuery($request->user(), $filters, $start, $end);
+        $filteredQuery = $this->applyRecordFilters(clone $baseQuery, $filters);
+
+        $summary = (clone $baseQuery)
             ->join('attendance_status_options', 'attendance_status_options.id', '=', 'attendance_records.status_option_id')
             ->select('attendance_status_options.code', 'attendance_status_options.label', DB::raw('COUNT(*) as record_count'))
             ->groupBy('attendance_status_options.code', 'attendance_status_options.label')
+            ->orderByDesc('record_count')
             ->orderBy('attendance_status_options.label')
             ->get();
 
-        $employees = $this->reportEmployees($request->user(), $filters, $month)
+        $workflowCounts = (clone $baseQuery)
+            ->selectRaw('workflow_state, COUNT(*) as total')
+            ->groupBy('workflow_state')
+            ->pluck('total', 'workflow_state');
+
+        $totalRecords = (int) $summary->sum('record_count');
+        $presentCount = (int) $summary->filter(fn ($s) => strtolower($s->code) === 'present')->sum('record_count');
+        $lateCount = (int) $summary->filter(fn ($s) => str_contains(strtolower($s->code), 'late'))->sum('record_count');
+        $leaveCount = (int) $summary->filter(fn ($s) => str_contains(strtolower($s->code), 'leave'))->sum('record_count');
+        $absentCount = (int) $summary->filter(fn ($s) => str_contains(strtolower($s->code), 'absent') || str_contains(strtolower($s->code), 'off'))->sum('record_count');
+        $attendedCount = $presentCount + $lateCount;
+
+        $analytics = [
+            'total_records' => $totalRecords,
+            'present_count' => $presentCount,
+            'late_count' => $lateCount,
+            'leave_count' => $leaveCount,
+            'absent_count' => $absentCount,
+            'reviewed_count' => (int) ($workflowCounts['reviewed'] ?? 0),
+            'pending_review_count' => (int) (($workflowCounts['entered'] ?? 0) + ($workflowCounts['submitted'] ?? 0) + ($workflowCounts['returned'] ?? 0)),
+            'attendance_rate' => $totalRecords > 0 ? round(($attendedCount / $totalRecords) * 100, 1) : 0.0,
+            'punctuality_rate' => $attendedCount > 0 ? round(($presentCount / $attendedCount) * 100, 1) : 0.0,
+        ];
+
+        $branchBreakdown = (clone $baseQuery)
+            ->join('employees', 'employees.id', '=', 'attendance_records.employee_id')
+            ->join('branches', 'branches.id', '=', 'employees.branch_id')
+            ->join('attendance_status_options', 'attendance_status_options.id', '=', 'attendance_records.status_option_id')
+            ->selectRaw('branches.id as branch_id, branches.name as branch_name, COUNT(*) as total')
+            ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) = 'present' THEN 1 ELSE 0 END) as present_count")
+            ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%late%' THEN 1 ELSE 0 END) as late_count")
+            ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%leave%' THEN 1 ELSE 0 END) as leave_count")
+            ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%absent%' OR LOWER(attendance_status_options.code) LIKE '%off%' THEN 1 ELSE 0 END) as absent_count")
+            ->groupBy('branches.id', 'branches.name')
+            ->orderBy('branches.name')
+            ->get();
+
+        $dailyTrend = (clone $baseQuery)
+            ->join('attendance_status_options', 'attendance_status_options.id', '=', 'attendance_records.status_option_id')
+            ->selectRaw('work_date, COUNT(*) as total')
+            ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) = 'present' THEN 1 ELSE 0 END) as present_count")
+            ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%late%' THEN 1 ELSE 0 END) as late_count")
+            ->groupBy('work_date')
+            ->orderBy('work_date')
+            ->limit(31)
+            ->get();
+
+        $employees = $this->reportEmployees($request->user(), $filters, $start, $end)
             ->paginate(25, ['*'], 'employees_page')
             ->withQueryString();
-        $outcomes = $this->employeeOutcomes($employees->getCollection(), $month, $calculator);
+        $outcomes = $this->employeeOutcomes($employees->getCollection(), $start, $end, $calculator);
+
+        $branchIds = $request->user()->visibleBranchIds();
 
         return view('attendance.monthly', [
             'month' => $month,
+            'start' => $start,
+            'end' => $end,
+            'usingCustomRange' => $usingCustomRange,
             'summary' => $summary,
+            'analytics' => $analytics,
+            'branchBreakdown' => $branchBreakdown,
+            'dailyTrend' => $dailyTrend,
             'employees' => $employees,
             'outcomes' => $outcomes,
-            'records' => $query->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,code,name', 'statusOption:id,code,label'])
-                ->orderBy('work_date')
+            'records' => $filteredQuery
+                ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,code,name', 'statusOption:id,code,label'])
+                ->orderByDesc('work_date')
                 ->orderBy('employee_id')
                 ->paginate(50)
                 ->withQueryString(),
-            'branches' => Branch::query()->whereIn('id', $request->user()->visibleBranchIds())->where('is_active', true)->orderBy('name')->get(),
-            'departments' => Department::query()->whereIn('branch_id', $request->user()->visibleBranchIds())->with('branch:id,name')->orderBy('name')->get(),
+            'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
+            'departments' => Department::query()->whereIn('branch_id', $branchIds)->with('branch:id,name')->orderBy('name')->get(),
+            'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
+            'statusOptions' => AttendanceStatusOption::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('label')->get(),
             'filters' => $filters,
+        ]);
+    }
+
+    /**
+     * In-tab Employee Attendance Card drawer: ongoing month & past 6 months
+     * stats aggregated from attendance_records, plus daily records for the
+     * selected period with manual adjustment shortcuts.
+     */
+    public function employeeCard(Request $request, Employee $employee, AttendancePayrollCalculator $calculator): View
+    {
+        abort_unless($request->user()->can('attendance.view'), 403);
+        $employee = Employee::query()
+            ->visibleTo($request->user())
+            ->with(['branch:id,name', 'department:id,name', 'designation:id,name'])
+            ->findOrFail($employee->id);
+
+        $filters = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        [$month, $start, $end] = $this->resolvePeriod($filters);
+
+        $policy = BranchPayrollPolicy::forBranch($employee->branch_id);
+        $outcome = $calculator->attendanceOutcome($employee, $start, $end, $policy);
+
+        // Past 6 months aggregated directly from attendance_records (no redundant summary tables).
+        $historyStart = $end->startOfMonth()->subMonths(5);
+        $historyRecords = AttendanceRecord::query()
+            ->where('employee_id', $employee->id)
+            ->whereDate('work_date', '>=', $historyStart->toDateString())
+            ->whereDate('work_date', '<=', $end->endOfMonth()->toDateString())
+            ->with('statusOption:id,code,label')
+            ->get(['id', 'work_date', 'status_option_id', 'workflow_state']);
+
+        $monthlyHistory = [];
+        for ($i = 0; $i < 6; $i++) {
+            $cursor = $end->startOfMonth()->subMonths($i);
+            $key = $cursor->format('Y-m');
+            $monthRows = $historyRecords->filter(fn ($r) => $r->work_date->format('Y-m') === $key);
+            $present = $monthRows->filter(fn ($r) => strtolower((string) $r->statusOption?->code) === 'present')->count();
+            $late = $monthRows->filter(fn ($r) => str_contains(strtolower((string) $r->statusOption?->code), 'late'))->count();
+            $leave = $monthRows->filter(fn ($r) => str_contains(strtolower((string) $r->statusOption?->code), 'leave'))->count();
+            $absent = $monthRows->filter(fn ($r) => str_contains(strtolower((string) $r->statusOption?->code), 'absent') || str_contains(strtolower((string) $r->statusOption?->code), 'off'))->count();
+            $total = $monthRows->count();
+            $monthlyHistory[] = [
+                'month' => $key,
+                'label' => $cursor->format('M Y'),
+                'is_current' => $key === now()->format('Y-m'),
+                'total' => $total,
+                'present' => $present,
+                'late' => $late,
+                'leave' => $leave,
+                'absent' => $absent,
+                'rate' => $total > 0 ? round((($present + $late) / $total) * 100, 1) : 0.0,
+            ];
+        }
+
+        $periodRecords = AttendanceRecord::query()
+            ->where('employee_id', $employee->id)
+            ->whereDate('work_date', '>=', $start->toDateString())
+            ->whereDate('work_date', '<=', $end->toDateString())
+            ->with(['shift:id,code,name', 'statusOption:id,code,label'])
+            ->orderByDesc('work_date')
+            ->get();
+
+        $branchStatuses = AttendanceStatusOption::query()
+            ->where('branch_id', $employee->branch_id)
+            ->where('is_active', true)
+            ->orderBy('label')
+            ->get();
+
+        return view('attendance.partials.employee-card', [
+            'employee' => $employee,
+            'month' => $month,
+            'start' => $start,
+            'end' => $end,
+            'outcome' => $outcome,
+            'policy' => $policy,
+            'monthlyHistory' => $monthlyHistory,
+            'periodRecords' => $periodRecords,
+            'branchStatuses' => $branchStatuses,
+            'canUpdate' => $request->user()->can('attendance.update'),
         ]);
     }
 
@@ -440,8 +766,8 @@ class AttendanceController extends Controller
     {
         abort_unless($request->user()->can('attendance.export'), 403);
         $filters = $this->validateReportFilters($request);
-        $month = $filters['month'] ?? now()->format('Y-m');
-        $query = $this->monthlyQuery($request->user(), $filters, $month)
+        [$month, $start, $end] = $this->resolvePeriod($filters);
+        $query = $this->applyRecordFilters($this->periodQuery($request->user(), $filters, $start, $end), $filters)
             ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,code,name', 'statusOption:id,code,label']);
         $count = (clone $query)->count();
         $this->recordExportAudit($request, 'attendance.exported', $count, $month, $filters);
@@ -484,16 +810,16 @@ class AttendanceController extends Controller
     {
         abort_unless($request->user()->can('attendance.print'), 403);
         $filters = $this->validateReportFilters($request);
-        $month = $filters['month'] ?? now()->format('Y-m');
-        $query = $this->monthlyQuery($request->user(), $filters, $month);
+        [$month, $start, $end] = $this->resolvePeriod($filters);
+        $query = $this->applyRecordFilters($this->periodQuery($request->user(), $filters, $start, $end), $filters);
         $this->recordExportAudit($request, 'attendance.printed', (clone $query)->count(), $month, $filters);
 
-        $employees = $this->reportEmployees($request->user(), $filters, $month)->get();
+        $employees = $this->reportEmployees($request->user(), $filters, $start, $end)->get();
 
         return view('attendance.print-monthly', [
             'month' => $month,
             'employees' => $employees,
-            'outcomes' => $this->employeeOutcomes($employees, $month, $calculator),
+            'outcomes' => $this->employeeOutcomes($employees, $start, $end, $calculator),
             'records' => $query
                 ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,name', 'statusOption:id,code,label'])
                 ->lazyById(500),
@@ -507,10 +833,15 @@ class AttendanceController extends Controller
     {
         $filters = $request->validate([
             'month' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'branch_id' => ['nullable', 'integer'],
             'department_id' => ['nullable', 'integer'],
             'employee_id' => ['nullable', 'integer'],
             'shift_id' => ['nullable', 'integer'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'workflow_state' => ['nullable', Rule::in(self::WORKFLOW_STATES)],
+            'status_code' => ['nullable', 'string', 'max:50'],
         ]);
         $this->authorizeSelectedBranch($request->user(), $filters['branch_id'] ?? null);
         $this->authorizeSelectedDepartment($request->user(), $filters['department_id'] ?? null);
@@ -521,11 +852,30 @@ class AttendanceController extends Controller
 
     /**
      * @param  array<string, mixed>  $filters
+     * @return array{0: string, 1: CarbonImmutable, 2: CarbonImmutable, 3: bool}
      */
-    private function monthlyQuery(User $user, array $filters, string $month): Builder
+    private function resolvePeriod(array $filters): array
     {
+        $dateFrom = $filters['date_from'] ?? null;
+        $dateTo = $filters['date_to'] ?? null;
+        if ($dateFrom || $dateTo) {
+            $start = CarbonImmutable::parse($dateFrom ?? $dateTo)->startOfDay();
+            $end = CarbonImmutable::parse($dateTo ?? $dateFrom)->startOfDay();
+
+            return [$start->format('Y-m'), $start, $end, true];
+        }
+        $month = $filters['month'] ?? now()->format('Y-m');
         $start = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01')->startOfMonth();
-        $end = $start->endOfMonth();
+
+        return [$month, $start, $start->endOfMonth(), false];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function periodQuery(User $user, array $filters, CarbonImmutable $start, CarbonImmutable $end): Builder
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
 
         return $this->visibleRecords($user)
             ->whereDate('work_date', '>=', $start->toDateString())
@@ -533,20 +883,49 @@ class AttendanceController extends Controller
             ->when($filters['branch_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('branch_id', $id)))
             ->when($filters['department_id'] ?? null, fn (Builder $query, int $id) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('department_id', $id)))
             ->when($filters['employee_id'] ?? null, fn (Builder $query, int $id) => $query->where('employee_id', $id))
-            ->when($filters['shift_id'] ?? null, fn (Builder $query, int $id) => $query->where('shift_id', $id));
+            ->when($filters['shift_id'] ?? null, fn (Builder $query, int $id) => $query->where('shift_id', $id))
+            ->when($search !== '', fn (Builder $query) => $query->whereHas('employee', fn (Builder $employee) => $this->applyEmployeeSearch($employee, $search)));
     }
 
     /**
-     * Employees the monthly off-day/late summary covers: those in scope who were
-     * active and had joined by the month's end, plus anyone with an attendance
-     * record in the month (for example, someone offboarded mid-month).
-     *
      * @param  array<string, mixed>  $filters
      */
-    private function reportEmployees(User $user, array $filters, string $month): Builder
+    private function applyRecordFilters(Builder $query, array $filters): Builder
     {
-        $start = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01')->startOfMonth();
-        $end = $start->endOfMonth();
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        return $query
+            ->when($filters['workflow_state'] ?? null, fn (Builder $q, string $state) => $q->where('workflow_state', $state))
+            ->when($filters['status_code'] ?? null, fn (Builder $q, string $code) => $q->whereHas('statusOption', fn (Builder $s) => $s->whereRaw('LOWER(code) = ?', [strtolower($code)])))
+            ->when($search !== '', fn (Builder $q) => $q->whereHas('employee', fn (Builder $e) => $this->applyEmployeeSearch($e, $search)));
+    }
+
+    private function sortRecords(Builder $query, string $sort): Builder
+    {
+        return match ($sort) {
+            'name' => $query->orderBy(Employee::select('full_name')->whereColumn('employees.id', 'attendance_records.employee_id')),
+            'code' => $query->orderBy(Employee::select('employee_code')->whereColumn('employees.id', 'attendance_records.employee_id')),
+            'status' => $query->orderBy(AttendanceStatusOption::select('label')->whereColumn('attendance_status_options.id', 'attendance_records.status_option_id')),
+            'workflow' => $query->orderBy('workflow_state')->orderBy('employee_id'),
+            default => $query->orderBy('shift_id')->orderBy('employee_id'),
+        };
+    }
+
+    private function applyEmployeeSearch(Builder $query, string $search): Builder
+    {
+        $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
+
+        return $query->where(fn (Builder $inner) => $inner
+            ->where('full_name', 'like', $term)
+            ->orWhere('employee_code', 'like', $term));
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function reportEmployees(User $user, array $filters, CarbonImmutable $start, CarbonImmutable $end): Builder
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
 
         return Employee::query()
             ->visibleTo($user)
@@ -554,6 +933,7 @@ class AttendanceController extends Controller
             ->when($filters['branch_id'] ?? null, fn (Builder $query, int $id) => $query->where('employees.branch_id', $id))
             ->when($filters['department_id'] ?? null, fn (Builder $query, int $id) => $query->where('employees.department_id', $id))
             ->when($filters['employee_id'] ?? null, fn (Builder $query, int $id) => $query->where('employees.id', $id))
+            ->when($search !== '', fn (Builder $query) => $this->applyEmployeeSearch($query, $search))
             ->where(fn (Builder $query) => $query
                 ->where(fn (Builder $active) => $active
                     ->where('employees.status', 'active')
@@ -566,16 +946,11 @@ class AttendanceController extends Controller
     }
 
     /**
-     * Off-day and late outcome per employee, using each branch's payroll rules
-     * so the report matches what payroll Calculate would deduct.
-     *
      * @param  iterable<Employee>  $employees
      * @return array<int, array<string, mixed>>
      */
-    private function employeeOutcomes(iterable $employees, string $month, AttendancePayrollCalculator $calculator): array
+    private function employeeOutcomes(iterable $employees, CarbonImmutable $start, CarbonImmutable $end, AttendancePayrollCalculator $calculator): array
     {
-        $start = CarbonImmutable::createFromFormat('Y-m-d', $month.'-01')->startOfMonth();
-        $end = $start->endOfMonth();
         $policies = [];
         $outcomes = [];
         foreach ($employees as $employee) {
@@ -595,6 +970,22 @@ class AttendanceController extends Controller
         }
 
         return $outcomes;
+    }
+
+    private function safeRedirectUrl(?string $url): ?string
+    {
+        if (! is_string($url) || $url === '') {
+            return null;
+        }
+        $parsed = parse_url($url);
+        if ($parsed === false) {
+            return null;
+        }
+        if (isset($parsed['host']) && $parsed['host'] !== request()->getHost()) {
+            return null;
+        }
+
+        return $url;
     }
 
     private function visibleRecords(User $user): Builder
@@ -653,9 +1044,6 @@ class AttendanceController extends Controller
         $this->authorizeSelectedBranch($user, $shift->branch_id);
     }
 
-    /**
-     * @return list<int>
-     */
     private function appendVersion(
         AttendanceRecord $record,
         string $action,

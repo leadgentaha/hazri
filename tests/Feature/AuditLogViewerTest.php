@@ -34,4 +34,35 @@ class AuditLogViewerTest extends TestCase
 
         $this->actingAs($operator)->get(route('admin.audit.index'))->assertForbidden();
     }
+
+    public function test_audit_log_pagination_and_clear_enforce_permissions(): void
+    {
+        $this->seed(RolePermissionSeeder::class);
+        $auditor = User::factory()->create();
+        $auditor->assignRole('read-only-auditor');
+        $admin = User::factory()->create();
+        $admin->assignRole('super-admin');
+
+        AuditLog::query()->create(['actor_id' => $admin->id, 'event' => 'old.event', 'subject_type' => User::class, 'subject_id' => 1, 'created_at' => now()->subDays(60)]);
+        AuditLog::query()->create(['actor_id' => $admin->id, 'event' => 'recent.event', 'subject_type' => User::class, 'subject_id' => 1, 'created_at' => now()]);
+
+        // Read-only auditor cannot clear logs
+        $this->actingAs($auditor)
+            ->delete(route('admin.audit.clear'), ['older_than_days' => 30])
+            ->assertForbidden();
+
+        // Admin can paginate and clear logs older than 30 days
+        $this->actingAs($admin)
+            ->get(route('admin.audit.index', ['per_page' => 15]))
+            ->assertOk()
+            ->assertSee('Showing 1');
+
+        $this->actingAs($admin)
+            ->delete(route('admin.audit.clear'), ['older_than_days' => 30])
+            ->assertRedirect(route('admin.audit.index'));
+
+        $this->assertDatabaseMissing('audit_logs', ['event' => 'old.event']);
+        $this->assertDatabaseHas('audit_logs', ['event' => 'recent.event']);
+        $this->assertDatabaseHas('audit_logs', ['event' => 'audit.cleared']);
+    }
 }

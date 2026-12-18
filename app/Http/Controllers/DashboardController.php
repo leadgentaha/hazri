@@ -14,6 +14,7 @@ use App\Models\HiringBudget;
 use App\Models\PayrollRun;
 use App\Services\Payroll\AttendancePayrollCalculator;
 use App\Support\PendingWork;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -26,11 +27,23 @@ class DashboardController extends Controller
     public function __invoke(Request $request, PendingWork $pendingWork, AttendancePayrollCalculator $calculator): View
     {
         $user = $request->user();
-        $branchIds = $user->visibleBranchIds();
-        $data = ['user' => $user, 'pending' => $pendingWork->sections($user)];
+        $visibleBranchIds = $user->visibleBranchIds();
+        $selectedBranchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        if ($selectedBranchId !== null) {
+            abort_unless(in_array($selectedBranchId, $visibleBranchIds, true), 404);
+        }
+        $branchIds = $selectedBranchId !== null ? [$selectedBranchId] : $visibleBranchIds;
+        $branches = Branch::query()->whereIn('id', $visibleBranchIds)->where('is_active', true)->orderBy('name')->get(['id', 'name']);
+
+        $data = [
+            'user' => $user,
+            'pending' => $pendingWork->sections($user),
+            'branches' => $branches,
+            'selectedBranchId' => $selectedBranchId,
+        ];
 
         if ($user->can('employees.view')) {
-            $employees = Employee::query()->visibleTo($user);
+            $employees = Employee::query()->visibleTo($user)->whereIn('employees.branch_id', $branchIds);
             $data['employeeCounts'] = [
                 'active' => (clone $employees)->where('status', 'active')->whereNull('archived_at')->count(),
                 'former' => (clone $employees)->where(fn ($query) => $query
@@ -71,6 +84,72 @@ class DashboardController extends Controller
                 )
                 ->groupBy('attendance_status_options.label', 'attendance_records.workflow_state')
                 ->orderBy('attendance_status_options.label')->orderBy('attendance_records.workflow_state')->get();
+
+            // Month-to-date attendance analytics directly from attendance_records.
+            $monthStart = today()->startOfMonth()->toDateString();
+            $monthEnd = today()->endOfMonth()->toDateString();
+            $monthRows = AttendanceRecord::query()
+                ->join('employees', 'employees.id', '=', 'attendance_records.employee_id')
+                ->join('attendance_status_options', 'attendance_status_options.id', '=', 'attendance_records.status_option_id')
+                ->whereIn('employees.branch_id', $branchIds)
+                ->whereDate('attendance_records.work_date', '>=', $monthStart)
+                ->whereDate('attendance_records.work_date', '<=', $monthEnd)
+                ->selectRaw('COUNT(attendance_records.id) as total')
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) = 'present' THEN 1 ELSE 0 END) as present_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%late%' THEN 1 ELSE 0 END) as late_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%leave%' THEN 1 ELSE 0 END) as leave_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%absent%' OR LOWER(attendance_status_options.code) LIKE '%off%' THEN 1 ELSE 0 END) as absent_count")
+                ->first();
+
+            $mTotal = (int) ($monthRows->total ?? 0);
+            $mPresent = (int) ($monthRows->present_count ?? 0);
+            $mLate = (int) ($monthRows->late_count ?? 0);
+            $mAttended = $mPresent + $mLate;
+            $data['monthAttendance'] = [
+                'total' => $mTotal,
+                'present' => $mPresent,
+                'late' => $mLate,
+                'leave' => (int) ($monthRows->leave_count ?? 0),
+                'absent' => (int) ($monthRows->absent_count ?? 0),
+                'attendance_rate' => $mTotal > 0 ? round(($mAttended / $mTotal) * 100, 1) : 0.0,
+                'punctuality_rate' => $mAttended > 0 ? round(($mPresent / $mAttended) * 100, 1) : 0.0,
+            ];
+
+            // Last 7 days trend from attendance_records.
+            $trendStart = today()->subDays(6);
+            $trendRows = AttendanceRecord::query()
+                ->join('employees', 'employees.id', '=', 'attendance_records.employee_id')
+                ->join('attendance_status_options', 'attendance_status_options.id', '=', 'attendance_records.status_option_id')
+                ->whereIn('employees.branch_id', $branchIds)
+                ->whereDate('attendance_records.work_date', '>=', $trendStart->toDateString())
+                ->whereDate('attendance_records.work_date', '<=', today()->toDateString())
+                ->selectRaw('attendance_records.work_date as day')
+                ->selectRaw('COUNT(attendance_records.id) as total')
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) = 'present' THEN 1 ELSE 0 END) as present_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%late%' THEN 1 ELSE 0 END) as late_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%leave%' THEN 1 ELSE 0 END) as leave_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%absent%' OR LOWER(attendance_status_options.code) LIKE '%off%' THEN 1 ELSE 0 END) as absent_count")
+                ->groupBy('attendance_records.work_date')
+                ->get()
+                ->keyBy(fn ($r) => CarbonImmutable::parse($r->day)->toDateString());
+
+            $trend = [];
+            for ($i = 6; $i >= 0; $i--) {
+                $d = today()->subDays($i);
+                $key = $d->toDateString();
+                $row = $trendRows->get($key);
+                $trend[] = [
+                    'date' => $key,
+                    'label' => $d->format('D'),
+                    'day_num' => $d->format('j M'),
+                    'total' => (int) ($row->total ?? 0),
+                    'present' => (int) ($row->present_count ?? 0),
+                    'late' => (int) ($row->late_count ?? 0),
+                    'leave' => (int) ($row->leave_count ?? 0),
+                    'absent' => (int) ($row->absent_count ?? 0),
+                ];
+            }
+            $data['weeklyTrend'] = $trend;
         }
 
         if ($user->can('leaves.view')) {

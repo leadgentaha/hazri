@@ -9,6 +9,7 @@ use App\Http\Requests\Admin\UpdateUserStatusRequest;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\User;
+use App\Support\Toast;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,26 +28,50 @@ class UserController extends Controller
     {
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
+            'role' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:active,inactive'],
+            'branch_id' => ['nullable', 'integer'],
         ]);
         $search = trim($validated['search'] ?? '');
+        $roleFilter = $validated['role'] ?? null;
+        $statusFilter = $validated['status'] ?? null;
+        $branchId = isset($validated['branch_id']) ? (int) $validated['branch_id'] : null;
 
         $users = User::query()
             ->with(['roles', 'branches'])
             ->when($search !== '', function (Builder $query) use ($search): void {
-                $query->where(function (Builder $query) use ($search): void {
-                    $query->where('name', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%");
+                $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
+                $query->where(function (Builder $query) use ($like): void {
+                    $query->where('name', 'like', $like)
+                        ->orWhere('email', 'like', $like);
                 });
             })
+            ->when($roleFilter, fn (Builder $query, string $role) => $query->whereHas('roles', fn (Builder $r) => $r->where('name', $role)))
+            ->when($statusFilter, fn (Builder $query, string $st) => $query->where('is_active', $st === 'active'))
+            ->when($branchId, fn (Builder $query, int $id) => $query->whereHas('branches', fn (Builder $b) => $b->where('branches.id', $id)))
             ->orderBy('name')
             ->orderBy('id')
             ->paginate(20)
             ->withQueryString();
 
+        $counts = [
+            'total' => User::query()->count(),
+            'active' => User::query()->where('is_active', true)->count(),
+            'inactive' => User::query()->where('is_active', false)->count(),
+            'super_admins' => User::query()->where('is_active', true)->whereHas('roles', fn (Builder $q) => $q->where('name', 'super-admin'))->count(),
+        ];
+
         return view('admin.users.index', [
             'users' => $users,
             'roles' => Role::query()->where('guard_name', 'web')->orderBy('name')->get(),
             'branches' => Branch::query()->where('is_active', true)->orderBy('name')->get(),
+            'counts' => $counts,
+            'filters' => [
+                'search' => $search,
+                'role' => $roleFilter,
+                'status' => $statusFilter,
+                'branch_id' => $branchId,
+            ],
         ]);
     }
 
@@ -94,7 +119,8 @@ class UserController extends Controller
         }
 
         return redirect()->route('admin.users.index')
-            ->with('status', 'User created. A password setup link was sent to their email address.');
+            ->with('status', 'User created. A password setup link was sent to their email address.')
+            ->with('toast', Toast::success('User created', 'Password setup link sent to '.$user->email.'.'));
     }
 
     public function updateRoles(UpdateUserRolesRequest $request, User $user): RedirectResponse
@@ -137,7 +163,8 @@ class UserController extends Controller
             return true;
         });
 
-        return back()->with('status', $changed ? 'User roles updated.' : 'User roles are unchanged.');
+        return back()->with('status', $changed ? 'User roles updated.' : 'User roles are unchanged.')
+            ->with('toast', $changed ? Toast::success('Access updated', $user->name.' roles and branches saved.') : Toast::info('No changes made'));
     }
 
     public function updateStatus(UpdateUserStatusRequest $request, User $user): RedirectResponse
@@ -181,7 +208,9 @@ class UserController extends Controller
             return back()->with('status', 'User status is unchanged.');
         }
 
-        return back()->with('status', $isActive ? 'User activated.' : 'User deactivated.');
+        $msg = $isActive ? 'User activated.' : 'User deactivated.';
+
+        return back()->with('status', $msg)->with('toast', Toast::info($msg, $user->name));
     }
 
     private function activeSuperAdminCount(): int

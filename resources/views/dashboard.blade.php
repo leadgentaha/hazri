@@ -52,7 +52,18 @@
                 <h2 class="text-2xl font-bold tracking-tight">{{ $greeting }}, {{ str($user->name)->before(' ') }}</h2>
                 <p class="mt-1 text-sm text-slate-600">{{ now()->format('l j F Y') }} · showing only the branches you can see</p>
             </div>
-            <div class="flex flex-wrap gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+                @if ($branches->count() > 1)
+                    <form method="GET" action="{{ route('dashboard') }}" data-auto-submit>
+                        <label for="dash-branch" class="sr-only">Filter branch</label>
+                        <select id="dash-branch" name="branch_id" class="rounded-lg border-slate-300 text-sm">
+                            <option value="">All branches ({{ $branches->count() }})</option>
+                            @foreach ($branches as $b)
+                                <option value="{{ $b->id }}" @selected($selectedBranchId === $b->id)>{{ $b->name }}</option>
+                            @endforeach
+                        </select>
+                    </form>
+                @endif
                 @foreach (array_slice($actions, 0, 3) as $action)
                     <a href="{{ route($action['route']) }}" class="btn btn-quiet {{ $loop->first ? '' : 'max-sm:hidden' }}">{{ $action['label'] }}</a>
                 @endforeach
@@ -61,6 +72,50 @@
                 @endif
             </div>
         </div>
+
+        {{-- Real-time KPI strip --}}
+        @php
+            $todayMarked = isset($todayTiles) ? collect($todayTiles)->sum(fn ($s) => ($s['counts']['present'] ?? 0) + ($s['counts']['late'] ?? 0) + ($s['counts']['other'] ?? 0) + ($s['counts']['leave'] ?? 0) + ($s['counts']['absent'] ?? 0)) : 0;
+            $todayTotal = isset($todayTiles) ? collect($todayTiles)->sum(fn ($s) => count($s['tiles']) + $s['hidden']) : 0;
+            $todayAttended = isset($todayTiles) ? collect($todayTiles)->sum(fn ($s) => ($s['counts']['present'] ?? 0) + ($s['counts']['late'] ?? 0) + ($s['counts']['other'] ?? 0)) : 0;
+            $todayRate = $todayMarked > 0 ? round(($todayAttended / $todayMarked) * 100, 1) : 0;
+        @endphp
+        <dl class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            @isset($employeeCounts)
+                <div class="relative rounded-xl border border-rule bg-white px-4 py-3 hover:border-slate-300">
+                    <dt class="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                        <a href="{{ route('employees.index') }}" class="after:absolute after:inset-0 focus-visible:outline-none">Active workforce</a>
+                    </dt>
+                    <dd class="mt-1 text-2xl font-bold tabular">{{ number_format($employeeCounts['active']) }}</dd>
+                    <p class="mt-0.5 text-xs text-ink-soft">{{ number_format($employeeCounts['former']) }} former or archived</p>
+                </div>
+            @endisset
+            @isset($todayTiles)
+                <div class="relative rounded-xl border border-rule bg-white px-4 py-3 hover:border-slate-300">
+                    <dt class="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                        <a href="{{ route('attendance.index') }}" class="after:absolute after:inset-0 focus-visible:outline-none">Today's attendance</a>
+                    </dt>
+                    <dd class="mt-1 text-2xl font-bold tabular">{{ $todayMarked > 0 ? $todayRate.'%' : '—' }}</dd>
+                    <p class="mt-0.5 text-xs text-ink-soft">{{ $todayMarked }} of {{ $todayTotal }} marked today</p>
+                </div>
+            @endisset
+            @isset($monthAttendance)
+                <div class="relative rounded-xl border border-rule bg-white px-4 py-3 hover:border-slate-300">
+                    <dt class="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                        <a href="{{ route('attendance.reports.monthly') }}" class="after:absolute after:inset-0 focus-visible:outline-none">{{ now()->format('F') }} attendance</a>
+                    </dt>
+                    <dd class="mt-1 text-2xl font-bold tabular">{{ $monthAttendance['total'] > 0 ? $monthAttendance['attendance_rate'].'%' : '—' }}</dd>
+                    <p class="mt-0.5 text-xs text-ink-soft">{{ $monthAttendance['punctuality_rate'] }}% punctual · {{ number_format($monthAttendance['late']) }} late</p>
+                </div>
+            @endisset
+            <div class="relative rounded-xl border border-rule bg-white px-4 py-3 hover:border-slate-300">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                    <a href="{{ route('approvals.index') }}" class="after:absolute after:inset-0 focus-visible:outline-none">Waiting on you</a>
+                </dt>
+                <dd class="mt-1 text-2xl font-bold tabular {{ $waitingTotal > 0 ? 'text-saffron-800' : '' }}">{{ number_format($waitingTotal) }}</dd>
+                <p class="mt-0.5 text-xs text-ink-soft">{{ $waitingTotal === 0 ? 'All queues clear' : 'Items needing action' }}</p>
+            </div>
+        </dl>
 
         <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
             @if ($pending !== [])
@@ -117,7 +172,7 @@
                     @empty
                         <p class="mt-3 text-sm text-slate-600">No active employees in your branches yet.</p>
                     @endforelse
-                    @php($shownKinds = collect($todayTiles)->flatMap(fn ($strip) => array_keys($strip['counts']))->unique())
+                    @php $shownKinds = collect($todayTiles)->flatMap(fn ($strip) => array_keys($strip['counts']))->unique(); @endphp
                     @if ($shownKinds->isNotEmpty())
                         <ul class="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-600" aria-label="Tile colours">
                             @foreach ($kindOrder as $kind)
@@ -129,6 +184,42 @@
                 </section>
             @endisset
         </div>
+
+        @isset($weeklyTrend)
+            <section aria-labelledby="trend-heading" class="rounded-xl border border-rule bg-white px-5 py-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h3 id="trend-heading" class="font-bold">Last 7 days attendance</h3>
+                        <p class="text-xs text-ink-soft">Click any day to open its attendance register.</p>
+                    </div>
+                    <a href="{{ route('attendance.reports.monthly') }}" class="text-sm font-semibold text-hazri-700 underline-offset-4 hover:underline">Full analytics</a>
+                </div>
+                @php $maxTrend = max(1, collect($weeklyTrend)->max('total')); @endphp
+                <div class="mt-4 grid grid-cols-7 gap-2 sm:gap-3">
+                    @foreach ($weeklyTrend as $day)
+                        @php $h = $day['total'] > 0 ? max(12, round(($day['total'] / $maxTrend) * 100)) : 4; @endphp
+                        <a href="{{ route('attendance.index', ['date' => $day['date']]) }}"
+                            class="group flex flex-col items-center rounded-lg border border-transparent p-2 hover:border-rule hover:bg-slate-50"
+                            title="{{ $day['day_num'] }}: {{ $day['present'] }} present, {{ $day['late'] }} late, {{ $day['leave'] }} leave, {{ $day['absent'] }} absent">
+                            <div class="flex h-24 w-full items-end justify-center">
+                                @if ($day['total'] > 0)
+                                    <div class="flex w-6 flex-col-reverse overflow-hidden rounded-sm sm:w-8" style="height: {{ $h }}%">
+                                        @if ($day['present'] > 0)<div class="bg-tile-present" style="height: {{ round(($day['present'] / $day['total']) * 100) }}%"></div>@endif
+                                        @if ($day['late'] > 0)<div class="bg-tile-late" style="height: {{ round(($day['late'] / $day['total']) * 100) }}%"></div>@endif
+                                        @if ($day['leave'] > 0)<div class="bg-tile-leave" style="height: {{ round(($day['leave'] / $day['total']) * 100) }}%"></div>@endif
+                                        @if ($day['absent'] > 0)<div class="bg-tile-absent" style="height: {{ round(($day['absent'] / $day['total']) * 100) }}%"></div>@endif
+                                    </div>
+                                @else
+                                    <div class="h-1 w-6 rounded-sm bg-tile-empty sm:w-8"></div>
+                                @endif
+                            </div>
+                            <span class="mt-2 text-xs font-semibold text-ink">{{ $day['label'] }}</span>
+                            <span class="text-[0.7rem] tabular text-ink-soft">{{ $day['total'] }}</span>
+                        </a>
+                    @endforeach
+                </div>
+            </section>
+        @endisset
 
         @isset($todayAttendance)
             @if ($todayAttendance->isNotEmpty())

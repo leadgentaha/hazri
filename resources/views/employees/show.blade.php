@@ -13,18 +13,28 @@
         <div class="flex flex-wrap gap-2">
             @if (! $employee->archived_at)
                 @can('employees.update')
-                    <a href="{{ route('employees.edit', $employee) }}" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-white">Edit record</a>
+                    <a href="{{ route('employees.edit', $employee) }}" class="btn btn-quiet">Edit record</a>
                 @endcan
                 @can('employees.archive')
-                    <form method="POST" action="{{ route('employees.archive', $employee) }}" onsubmit="return confirm('Archive this employee record? Its history will be retained.');">
+                    <form method="POST" action="{{ route('employees.archive', $employee) }}"
+                        data-confirm="Archive this employee record? Its history will be retained."
+                        data-confirm-title="Archive employee" data-confirm-button="Archive" data-confirm-tone="danger">
                         @csrf
                         @method('PATCH')
-                        <button type="submit" class="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">Archive</button>
+                        <button type="submit" class="btn btn-danger">Archive</button>
+                    </form>
+                @endcan
+            @else
+                @can('employees.archive')
+                    <form method="POST" action="{{ route('employees.restore', $employee) }}">
+                        @csrf
+                        @method('PATCH')
+                        <button type="submit" class="btn btn-quiet">Restore</button>
                     </form>
                 @endcan
             @endif
             @can('employees.print')
-                <a href="{{ route('employees.print', $employee) }}" target="_blank" rel="noopener" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-white">Print profile</a>
+                <a href="{{ route('employees.print', $employee) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print profile</a>
             @endcan
         </div>
     </div>

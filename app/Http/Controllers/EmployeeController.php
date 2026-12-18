@@ -12,7 +12,9 @@ use App\Models\Designation;
 use App\Models\Employee;
 use App\Models\EmployeeEmploymentEvent;
 use App\Models\EmployeeShiftAssignment;
+use App\Models\PayrollItem;
 use App\Models\User;
+use App\Support\Toast;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
@@ -33,39 +35,65 @@ class EmployeeController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
             'branch_id' => ['nullable', 'integer'],
             'department_id' => ['nullable', 'integer'],
+            'designation_id' => ['nullable', 'integer'],
             'status' => ['nullable', Rule::in(['active', 'inactive'])],
+            'employment_type' => ['nullable', 'string', 'max:64'],
             'include_archived' => ['nullable', 'boolean'],
+            'sort' => ['nullable', Rule::in(['code_asc', 'code_desc', 'name_asc', 'name_desc', 'joining_desc', 'joining_asc'])],
         ]);
+        $filters['sort'] = $filters['sort'] ?? 'code_asc';
 
-        $employees = $this->visibleEmployees($request->user())
-            ->select([
-                'id', 'employee_code', 'full_name', 'branch_id', 'department_id',
-                'designation_id', 'status', 'archived_at',
-            ])
+        $user = $request->user();
+        $countsRow = $this->visibleEmployees($user)
+            ->selectRaw('COUNT(*) as total_count')
+            ->selectRaw("SUM(CASE WHEN archived_at IS NULL AND status = 'active' THEN 1 ELSE 0 END) as active_count")
+            ->selectRaw("SUM(CASE WHEN archived_at IS NULL AND status = 'inactive' THEN 1 ELSE 0 END) as inactive_count")
+            ->selectRaw('SUM(CASE WHEN archived_at IS NOT NULL THEN 1 ELSE 0 END) as archived_count')
+            ->first();
+
+        $employees = $this->filteredEmployeesQuery($user, $filters, [
+            'id', 'employee_code', 'full_name', 'branch_id', 'department_id',
+            'designation_id', 'employment_type', 'joining_date', 'status', 'archived_at',
+        ])
             ->with(['branch', 'department', 'designation'])
-            ->when(empty($filters['include_archived']), fn (Builder $query) => $query->whereNull('archived_at'))
-            ->when($filters['search'] ?? null, function (Builder $query, string $search): void {
-                $query->where(function (Builder $query) use ($search): void {
-                    $query->where('employee_code', 'like', "%{$search}%")
-                        ->orWhere('full_name', 'like', "%{$search}%");
-                });
-            })
-            ->when($filters['branch_id'] ?? null, fn (Builder $query, int $branchId) => $query->where('branch_id', $branchId))
-            ->when($filters['department_id'] ?? null, fn (Builder $query, int $departmentId) => $query->where('department_id', $departmentId))
-            ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
-            ->orderBy('employee_code')
             ->paginate(20)
             ->withQueryString();
 
+        $employmentTypes = $this->visibleEmployees($user)
+            ->whereNotNull('employment_type')
+            ->where('employment_type', '!=', '')
+            ->distinct()
+            ->orderBy('employment_type')
+            ->pluck('employment_type')
+            ->merge(['Full-time', 'Part-time', 'Contract', 'Intern'])
+            ->unique()
+            ->values();
+
+        $canCreate = $user->can('employees.create');
+        $canManageLinkedAccount = $canCreate && $user->can('employees.account.manage');
+
         return view('employees.index', [
             'employees' => $employees,
-            'branches' => $this->availableBranches($request->user()),
-            'departments' => Department::query()
-                ->whereIn('branch_id', $request->user()->visibleBranchIds())
-                ->where('is_active', true)
-                ->with('branch:id,name')
-                ->orderBy('name')
-                ->get(),
+            'filters' => $filters,
+            'counts' => [
+                'active' => (int) ($countsRow->active_count ?? 0),
+                'inactive' => (int) ($countsRow->inactive_count ?? 0),
+                'archived' => (int) ($countsRow->archived_count ?? 0),
+                'total' => (int) ($countsRow->total_count ?? 0),
+            ],
+            'branches' => $this->availableBranches($user),
+            'departments' => $this->availableDepartments($user),
+            'designations' => Designation::query()->where('is_active', true)->orderBy('name')->get(),
+            'employmentTypes' => $employmentTypes,
+            'canViewSensitive' => $user->can('employees.sensitive.view'),
+            'canManageLinkedAccount' => $canManageLinkedAccount,
+            'accounts' => $canManageLinkedAccount ? $this->linkableAccounts() : collect(),
+            'managers' => $canCreate
+                ? $this->visibleEmployees($user)
+                    ->where('status', 'active')->whereNull('archived_at')
+                    ->select(['id', 'full_name', 'branch_id', 'status', 'archived_at'])
+                    ->with('branch')->orderBy('full_name')->get()
+                : collect(),
         ]);
     }
 
@@ -75,30 +103,24 @@ class EmployeeController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
             'branch_id' => ['nullable', 'integer'],
             'department_id' => ['nullable', 'integer'],
+            'designation_id' => ['nullable', 'integer'],
             'status' => ['nullable', Rule::in(['active', 'inactive'])],
+            'employment_type' => ['nullable', 'string', 'max:64'],
             'include_archived' => ['nullable', 'boolean'],
+            'sort' => ['nullable', Rule::in(['code_asc', 'code_desc', 'name_asc', 'name_desc', 'joining_desc', 'joining_asc'])],
+            'ids' => ['nullable', 'array'],
+            'ids.*' => ['integer'],
         ]);
         $user = $request->user();
         $includeSensitive = $user->can('employees.sensitive.view')
             && $user->can('employees.sensitive.export');
-        $query = $this->visibleEmployees($user)
-            ->select([
-                'id', 'employee_code', 'full_name', 'branch_id', 'department_id',
-                'designation_id', 'status', 'joining_date', 'employment_type', 'archived_at',
-                ...($includeSensitive ? ['email', 'phone'] : []),
-            ])
+        $query = $this->filteredEmployeesQuery($user, $filters, [
+            'id', 'employee_code', 'full_name', 'branch_id', 'department_id',
+            'designation_id', 'status', 'joining_date', 'employment_type', 'archived_at',
+            ...($includeSensitive ? ['email', 'phone'] : []),
+        ])
             ->with(['branch', 'department', 'designation'])
-            ->when(empty($filters['include_archived']), fn (Builder $builder) => $builder->whereNull('archived_at'))
-            ->when($filters['search'] ?? null, function (Builder $builder, string $search): void {
-                $builder->where(function (Builder $builder) use ($search): void {
-                    $builder->where('employee_code', 'like', "%{$search}%")
-                        ->orWhere('full_name', 'like', "%{$search}%");
-                });
-            })
-            ->when($filters['branch_id'] ?? null, fn (Builder $builder, int $branchId) => $builder->where('branch_id', $branchId))
-            ->when($filters['department_id'] ?? null, fn (Builder $builder, int $departmentId) => $builder->where('department_id', $departmentId))
-            ->when($filters['status'] ?? null, fn (Builder $builder, string $status) => $builder->where('status', $status))
-            ->orderBy('employee_code');
+            ->when(! empty($filters['ids']), fn (Builder $builder) => $builder->whereIn('id', $filters['ids']));
 
         $fields = [
             'employee_code', 'full_name', 'branch_code', 'branch', 'department', 'designation',
@@ -113,7 +135,7 @@ class EmployeeController extends Controller
             'employee.exported',
             $query->count(),
             $fields,
-            array_intersect_key($filters, array_flip(['branch_id', 'department_id', 'status', 'include_archived'])),
+            array_intersect_key($filters, array_flip(['branch_id', 'department_id', 'designation_id', 'status', 'employment_type', 'include_archived', 'ids'])),
         );
         if ($includeSensitive) {
             $this->recordExportAudit($request, 'employee.sensitive_exported', $query->count(), ['email', 'phone']);
@@ -248,7 +270,103 @@ class EmployeeController extends Controller
         });
 
         return redirect()->route('employees.show', $employee)
-            ->with('status', 'Employee record created.');
+            ->with('status', 'Employee record created.')
+            ->with('toast', Toast::success('Employee added', $employee->full_name.' ('.$employee->employee_code.')'));
+    }
+
+    public function drawer(Request $request, Employee $employee): View
+    {
+        $user = $request->user();
+        $canViewSensitive = $user->can('employees.sensitive.view');
+        $canViewPhoto = $user->can('employees.photo.view');
+        $canViewHistory = $user->can('employees.history.view');
+        $canManageLinkedAccount = $user->can('employees.account.manage');
+
+        $employee = $this->findVisibleEmployee(
+            $user,
+            $employee->id,
+            $canViewSensitive,
+            $canViewPhoto,
+            $canManageLinkedAccount,
+        )->load(['branch', 'department', 'designation', 'reportingManager:id,full_name']);
+
+        if ($canManageLinkedAccount && $employee->user_id) {
+            $employee->load('user:id,name,email,is_active');
+        }
+
+        if ($canViewSensitive) {
+            $this->recordSensitiveView($request, $employee);
+        }
+
+        $canViewDocuments = $user->can('employees.documents.view');
+        $canViewSalary = $user->can('employees.salary.view');
+        $canViewBank = $user->can('employees.bank.view');
+
+        $documents = $canViewDocuments
+            ? $employee->documents()
+                ->whereNull('archived_at')
+                ->with('uploader:id,name')
+                ->orderByDesc('created_at')
+                ->limit(10)
+                ->get()
+            : collect();
+
+        $compensationRecords = $canViewSalary
+            ? $employee->compensationRecords()->orderByDesc('effective_from')->get()
+            : collect();
+        $bankDetails = $canViewBank
+            ? $employee->bankDetails()->orderByDesc('effective_from')->get()
+            : collect();
+
+        if ($canViewSalary) {
+            $this->recordAudit($request, 'employee.salary_viewed', $employee, ['record_count' => $compensationRecords->count()]);
+        }
+        if ($canViewBank) {
+            $this->recordAudit($request, 'employee.bank_viewed', $employee, ['record_count' => $bankDetails->count()]);
+        }
+
+        $history = $canViewHistory
+            ? $employee->employmentEvents()
+                ->with('actor:id,name')
+                ->orderByDesc('effective_date')
+                ->orderByDesc('id')
+                ->limit(8)
+                ->get()
+            : collect();
+
+        $leaveSummary = [
+            'count' => $employee->leaveRequests()->count(),
+            'recent' => $employee->leaveRequests()->orderByDesc('starts_on')->limit(3)->get(['id', 'leave_type', 'starts_on', 'ends_on', 'status']),
+        ];
+        $advanceSummary = [
+            'count' => $employee->advances()->count(),
+            'recent' => $employee->advances()->orderByDesc('issued_on')->limit(3)->get(['id', 'currency_code', 'amount', 'issued_on', 'status']),
+        ];
+        $letterSummary = [
+            'count' => $employee->letters()->count(),
+            'recent' => $employee->letters()->orderByDesc('issued_at')->limit(3)->get(['id', 'title', 'document_number', 'status', 'issued_at']),
+        ];
+
+        $hasDependentRecords = $this->hasDependentRecords($employee);
+
+        return view('employees.partials.drawer', [
+            'employee' => $employee,
+            'canViewSensitive' => $canViewSensitive,
+            'canViewPhoto' => $canViewPhoto,
+            'canViewHistory' => $canViewHistory,
+            'canManageLinkedAccount' => $canManageLinkedAccount,
+            'canViewDocuments' => $canViewDocuments,
+            'documents' => $documents,
+            'canViewSalary' => $canViewSalary,
+            'compensationRecords' => $compensationRecords,
+            'canViewBank' => $canViewBank,
+            'bankDetails' => $bankDetails,
+            'history' => $history,
+            'leaveSummary' => $leaveSummary,
+            'advanceSummary' => $advanceSummary,
+            'letterSummary' => $letterSummary,
+            'canDeleteSafely' => $employee->archived_at !== null && ! $hasDependentRecords,
+        ]);
     }
 
     public function show(Request $request, Employee $employee): View
@@ -412,7 +530,8 @@ class EmployeeController extends Controller
         });
 
         return redirect()->route('employees.show', $employee)
-            ->with('status', 'Employee record updated.');
+            ->with('status', 'Employee record updated.')
+            ->with('toast', Toast::success('Employee updated', $employee->full_name));
     }
 
     public function offboard(OffboardEmployeeRequest $request, Employee $employee): RedirectResponse
@@ -566,7 +685,201 @@ class EmployeeController extends Controller
         });
 
         return redirect()->route('employees.index')
-            ->with('status', 'Employee record archived. Its history has been retained.');
+            ->with('status', 'Employee record archived. Its history has been retained.')
+            ->with('toast', Toast::success('Employee archived', $employee->full_name.' moved to archive.'));
+    }
+
+    public function restore(Request $request, Employee $employee): RedirectResponse
+    {
+        Gate::authorize('employees.archive');
+        $employee = $this->findVisibleEmployee($request->user(), $employee->id);
+        abort_unless($employee->archived_at !== null, 404);
+
+        DB::transaction(function () use ($request, $employee): void {
+            $employee->update([
+                'archived_at' => null,
+                'updated_by' => $request->user()->id,
+            ]);
+            $this->recordAudit($request, 'employee.restored', $employee);
+        });
+
+        return back()
+            ->with('status', 'Employee record restored.')
+            ->with('toast', Toast::success('Employee restored', $employee->full_name.' is active in the register again.'));
+    }
+
+    public function destroy(Request $request, Employee $employee): RedirectResponse
+    {
+        Gate::authorize('employees.archive');
+        $employee = $this->findVisibleEmployee($request->user(), $employee->id);
+
+        if ($employee->archived_at === null) {
+            return back()->withErrors([
+                'employee' => 'Archive the employee record before permanently deleting it.',
+            ]);
+        }
+
+        if ($this->hasDependentRecords($employee)) {
+            return back()->withErrors([
+                'employee' => 'This employee has historical payroll, attendance, leave, advance, letter, or document records and cannot be permanently deleted.',
+            ]);
+        }
+
+        $name = $employee->full_name;
+        $code = $employee->employee_code;
+        $employeeId = $employee->id;
+
+        DB::transaction(function () use ($request, $employee, $employeeId, $name, $code): void {
+            $employee->employmentEvents()->delete();
+            $employee->delete();
+
+            AuditLog::query()->create([
+                'actor_id' => $request->user()->id,
+                'event' => 'employee.deleted',
+                'subject_type' => Employee::class,
+                'subject_id' => $employeeId,
+                'properties' => ['employee_code' => $code, 'full_name' => $name],
+                'ip_address' => $request->ip(),
+                'created_at' => now(),
+            ]);
+        });
+
+        return redirect()->route('employees.index')
+            ->with('status', 'Employee record permanently deleted.')
+            ->with('toast', Toast::success('Employee deleted', $name.' ('.$code.') was permanently removed.'));
+    }
+
+    public function bulkAction(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['activate', 'deactivate', 'archive', 'restore'])],
+            'employee_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'employee_ids.*' => ['integer'],
+        ]);
+
+        $user = $request->user();
+        $action = $data['action'];
+        if (in_array($action, ['activate', 'deactivate'], true)) {
+            Gate::authorize('employees.update');
+        } else {
+            Gate::authorize('employees.archive');
+        }
+
+        $employees = $this->visibleEmployees($user)
+            ->whereIn('id', array_values(array_unique(array_map('intval', $data['employee_ids']))))
+            ->get();
+
+        if ($employees->isEmpty()) {
+            return back()->with('toast', Toast::warning('No matching employees', 'No visible employees were selected.'));
+        }
+
+        $updatedIds = [];
+        DB::transaction(function () use ($request, $user, $employees, $action, &$updatedIds): void {
+            foreach ($employees as $employee) {
+                $changed = match ($action) {
+                    'activate' => $employee->archived_at === null && $employee->status !== 'active',
+                    'deactivate' => $employee->archived_at === null && $employee->status !== 'inactive',
+                    'archive' => $employee->archived_at === null,
+                    'restore' => $employee->archived_at !== null,
+                };
+                if (! $changed) {
+                    continue;
+                }
+
+                if ($action === 'activate') {
+                    $employee->update(['status' => 'active', 'updated_by' => $user->id]);
+                    $this->recordAudit($request, 'employee.updated', $employee, ['fields' => ['status'], 'bulk' => true]);
+                } elseif ($action === 'deactivate') {
+                    $employee->update(['status' => 'inactive', 'updated_by' => $user->id]);
+                    $this->recordAudit($request, 'employee.updated', $employee, ['fields' => ['status'], 'bulk' => true]);
+                } elseif ($action === 'archive') {
+                    $employee->update(['archived_at' => now(), 'updated_by' => $user->id]);
+                    $this->recordAudit($request, 'employee.archived', $employee, ['bulk' => true]);
+                } elseif ($action === 'restore') {
+                    $employee->update(['archived_at' => null, 'updated_by' => $user->id]);
+                    $this->recordAudit($request, 'employee.restored', $employee, ['bulk' => true]);
+                }
+
+                $updatedIds[] = $employee->id;
+            }
+
+            AuditLog::query()->create([
+                'actor_id' => $user->id,
+                'event' => 'employee.bulk_action',
+                'subject_type' => User::class,
+                'subject_id' => $user->id,
+                'properties' => [
+                    'action' => $action,
+                    'requested_count' => $employees->count(),
+                    'updated_count' => count($updatedIds),
+                    'employee_ids' => $updatedIds,
+                ],
+                'ip_address' => $request->ip(),
+                'created_at' => now(),
+            ]);
+        });
+
+        $count = count($updatedIds);
+        if ($count === 0) {
+            return back()->with('toast', Toast::info('No changes needed', 'Selected employees already match that state.'));
+        }
+
+        $label = match ($action) {
+            'activate' => 'marked active',
+            'deactivate' => 'marked inactive',
+            'archive' => 'archived',
+            'restore' => 'restored',
+        };
+
+        return back()
+            ->with('status', "{$count} employee record(s) {$label}.")
+            ->with('toast', Toast::success('Bulk update complete', "{$count} employee(s) {$label}."));
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  list<string>  $columns
+     */
+    private function filteredEmployeesQuery(User $user, array $filters, array $columns): Builder
+    {
+        $sort = $filters['sort'] ?? 'code_asc';
+
+        $query = $this->visibleEmployees($user)
+            ->select($columns)
+            ->when(empty($filters['include_archived']), fn (Builder $builder) => $builder->whereNull('archived_at'))
+            ->when($filters['search'] ?? null, function (Builder $builder, string $search): void {
+                $builder->where(function (Builder $builder) use ($search): void {
+                    $builder->where('employee_code', 'like', "%{$search}%")
+                        ->orWhere('full_name', 'like', "%{$search}%");
+                });
+            })
+            ->when($filters['branch_id'] ?? null, fn (Builder $builder, int $branchId) => $builder->where('branch_id', $branchId))
+            ->when($filters['department_id'] ?? null, fn (Builder $builder, int $departmentId) => $builder->where('department_id', $departmentId))
+            ->when($filters['designation_id'] ?? null, fn (Builder $builder, int $designationId) => $builder->where('designation_id', $designationId))
+            ->when($filters['status'] ?? null, fn (Builder $builder, string $status) => $builder->where('status', $status))
+            ->when($filters['employment_type'] ?? null, fn (Builder $builder, string $type) => $builder->where('employment_type', $type));
+
+        return match ($sort) {
+            'code_desc' => $query->orderByDesc('employee_code'),
+            'name_asc' => $query->orderBy('full_name')->orderBy('employee_code'),
+            'name_desc' => $query->orderByDesc('full_name')->orderBy('employee_code'),
+            'joining_desc' => $query->orderByDesc('joining_date')->orderBy('employee_code'),
+            'joining_asc' => $query->orderBy('joining_date')->orderBy('employee_code'),
+            default => $query->orderBy('employee_code'),
+        };
+    }
+
+    private function hasDependentRecords(Employee $employee): bool
+    {
+        return $employee->attendanceRecords()->exists()
+            || $employee->leaveRequests()->exists()
+            || $employee->advances()->exists()
+            || $employee->letters()->exists()
+            || $employee->compensationRecords()->exists()
+            || $employee->bankDetails()->exists()
+            || $employee->documents()->exists()
+            || $employee->shiftAssignments()->exists()
+            || PayrollItem::query()->where('employee_id', $employee->id)->exists();
     }
 
     private function visibleEmployees(User $user): Builder

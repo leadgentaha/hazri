@@ -12,6 +12,8 @@ use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\Designation;
+use App\Support\Toast;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,13 +21,56 @@ use Illuminate\View\View;
 
 class OrganizationController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $tab = in_array($request->query('tab'), ['all', 'branches', 'departments', 'designations'], true)
+            ? $request->query('tab')
+            : 'all';
+        $search = trim((string) $request->query('search', ''));
+        $state = in_array($request->query('state'), ['active', 'inactive'], true) ? $request->query('state') : null;
+        $branchId = $request->filled('branch_id') ? $request->integer('branch_id') : null;
+        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
+
+        $branches = Branch::query()
+            ->withCount(['departments', 'employees'])
+            ->when(in_array($tab, ['all', 'branches'], true) && $search !== '', fn (Builder $q) => $q->where(fn (Builder $i) => $i->where('name', 'like', $like)->orWhere('code', 'like', $like)))
+            ->when(in_array($tab, ['all', 'branches'], true) && $state, fn (Builder $q) => $q->where('is_active', $state === 'active'))
+            ->orderBy('name')
+            ->paginate(20, ['*'], 'branches')
+            ->withQueryString();
+
+        $departments = Department::query()
+            ->with('branch:id,name,code')
+            ->withCount('employees')
+            ->when(in_array($tab, ['all', 'departments'], true) && $search !== '', fn (Builder $q) => $q->where('name', 'like', $like))
+            ->when(in_array($tab, ['all', 'departments'], true) && $state, fn (Builder $q) => $q->where('is_active', $state === 'active'))
+            ->when(in_array($tab, ['all', 'departments'], true) && $branchId, fn (Builder $q) => $q->where('branch_id', $branchId))
+            ->orderBy('name')
+            ->paginate(20, ['*'], 'departments')
+            ->withQueryString();
+
+        $designations = Designation::query()
+            ->withCount('employees')
+            ->when(in_array($tab, ['all', 'designations'], true) && $search !== '', fn (Builder $q) => $q->where('name', 'like', $like))
+            ->when(in_array($tab, ['all', 'designations'], true) && $state, fn (Builder $q) => $q->where('is_active', $state === 'active'))
+            ->orderBy('name')
+            ->paginate(20, ['*'], 'designations')
+            ->withQueryString();
+
         return view('organization.index', [
-            'branches' => Branch::query()->withCount('departments')->orderBy('name')->paginate(20, ['*'], 'branches'),
+            'tab' => $tab,
+            'search' => $search,
+            'state' => $state,
+            'branchId' => $branchId,
+            'branches' => $branches,
             'activeBranches' => Branch::query()->where('is_active', true)->orderBy('name')->get(),
-            'departments' => Department::query()->with('branch')->orderBy('name')->paginate(20, ['*'], 'departments'),
-            'designations' => Designation::query()->withCount('employees')->orderBy('name')->paginate(20, ['*'], 'designations'),
+            'departments' => $departments,
+            'designations' => $designations,
+            'counts' => [
+                'branches' => Branch::query()->count(),
+                'departments' => Department::query()->count(),
+                'designations' => Designation::query()->count(),
+            ],
         ]);
     }
 
@@ -34,7 +79,9 @@ class OrganizationController extends Controller
         $branch = Branch::query()->create($request->validated());
         $this->recordAudit($request, 'branch.created', $branch, ['code' => $branch->code]);
 
-        return back()->with('status', 'Branch created.');
+        return redirect()->route('organization.index', ['tab' => 'branches'])
+            ->with('status', 'Branch created.')
+            ->with('toast', Toast::success('Branch created', $branch->name.' ('.$branch->code.') added.'));
     }
 
     public function updateBranch(UpdateBranchRequest $request, Branch $branch): RedirectResponse
@@ -51,7 +98,8 @@ class OrganizationController extends Controller
             }
         });
 
-        return back()->with('status', 'Branch updated.');
+        return back()->with('status', 'Branch updated.')
+            ->with('toast', Toast::success('Branch updated', $branch->name));
     }
 
     public function storeDepartment(StoreDepartmentRequest $request): RedirectResponse
@@ -59,7 +107,9 @@ class OrganizationController extends Controller
         $department = Department::query()->create($request->validated());
         $this->recordAudit($request, 'department.created', $department, ['branch_id' => $department->branch_id]);
 
-        return back()->with('status', 'Department created.');
+        return redirect()->route('organization.index', ['tab' => 'departments'])
+            ->with('status', 'Department created.')
+            ->with('toast', Toast::success('Department created', $department->name.' added.'));
     }
 
     public function updateDepartment(UpdateDepartmentRequest $request, Department $department): RedirectResponse
@@ -76,7 +126,8 @@ class OrganizationController extends Controller
             }
         });
 
-        return back()->with('status', 'Department updated.');
+        return back()->with('status', 'Department updated.')
+            ->with('toast', Toast::success('Department updated', $department->name));
     }
 
     public function storeDesignation(StoreDesignationRequest $request): RedirectResponse
@@ -84,7 +135,9 @@ class OrganizationController extends Controller
         $designation = Designation::query()->create($request->validated());
         $this->recordAudit($request, 'designation.created', $designation);
 
-        return back()->with('status', 'Designation created.');
+        return redirect()->route('organization.index', ['tab' => 'designations'])
+            ->with('status', 'Designation created.')
+            ->with('toast', Toast::success('Designation created', $designation->name.' added.'));
     }
 
     public function updateDesignation(UpdateDesignationRequest $request, Designation $designation): RedirectResponse
@@ -101,7 +154,8 @@ class OrganizationController extends Controller
             }
         });
 
-        return back()->with('status', 'Designation updated.');
+        return back()->with('status', 'Designation updated.')
+            ->with('toast', Toast::success('Designation updated', $designation->name));
     }
 
     public function updateBranchStatus(Request $request, Branch $branch): RedirectResponse
@@ -137,7 +191,9 @@ class OrganizationController extends Controller
             $this->recordAudit($request, $event, $subject, ['is_active' => $isActive]);
         });
 
-        return back()->with('status', "{$label} ".($isActive ? 'activated.' : 'deactivated.'));
+        $msg = "{$label} ".($isActive ? 'activated.' : 'deactivated.');
+
+        return back()->with('status', $msg)->with('toast', Toast::info($msg));
     }
 
     /**

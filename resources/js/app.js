@@ -348,3 +348,9 @@ document.querySelectorAll('form[data-picker]').forEach((form) => {
     });
     refresh();
 });
+
+import './letters.js';
+import './hiring.js';
+import './employees.js';
+import './shifts.js';
+import './attendance.js';

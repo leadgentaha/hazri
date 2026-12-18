@@ -1,218 +1,341 @@
 @extends('layouts.app')
 
-@section('title', 'Shifts and attendance policy')
-@section('heading', 'Shifts and attendance policy')
+@section('title', 'Shifts')
+@section('heading', 'Shifts & schedules')
 
 @section('content')
-    @if (session('status'))
-        <div role="status" class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('status') }}</div>
-    @endif
-    @if ($errors->any())
-        <div role="alert" class="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-            <ul class="list-inside list-disc space-y-1">
-                @foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach
-            </ul>
-        </div>
-    @endif
+    @php
+        $activeFilters = collect($filters)->except('sort')->filter(fn ($value) => $value !== null && $value !== '');
+        $branchNames = $branches->pluck('name', 'id');
+        $departmentNames = $departments->pluck('name', 'id');
+        $failedDrawer = $errors->any() ? old('_drawer') : null;
+    @endphp
 
-    @if ($canManageShifts)
-        <section class="mb-8 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
-            <h2 class="text-base font-semibold">Create a shift</h2>
-            <p class="mt-1 text-sm text-slate-600">Weekly days, grace and break values are optional and are only applied when explicitly configured. Attendance results are not calculated automatically.</p>
-            <form method="POST" action="{{ route('shifts.store') }}" class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                @csrf
-                <label class="text-sm font-medium text-slate-700">Branch
-                    <select name="branch_id" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
-                        @foreach ($branches as $branch)<option value="{{ $branch->id }}" @selected(old('branch_id') == $branch->id)>{{ $branch->name }}</option>@endforeach
-                    </select>
-                </label>
-                <label class="text-sm font-medium text-slate-700">Department <span class="font-normal text-slate-500">(optional)</span>
-                    <select name="department_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
-                        <option value="">All departments in branch</option>
-                        @foreach ($departments as $department)<option value="{{ $department->id }}" @selected(old('department_id') == $department->id)>{{ $department->name }} · {{ $department->branch->name }}</option>@endforeach
-                    </select>
-                </label>
-                <label class="text-sm font-medium text-slate-700">Shift code
-                    <input name="code" maxlength="64" required value="{{ old('code') }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5">
-                </label>
-                <label class="text-sm font-medium text-slate-700">Shift name
-                    <input name="name" maxlength="255" required value="{{ old('name') }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5">
-                </label>
-                <label class="text-sm font-medium text-slate-700">Start time
-                    <input name="starts_at" type="time" required value="{{ old('starts_at') }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5">
-                </label>
-                <label class="text-sm font-medium text-slate-700">End time
-                    <input name="ends_at" type="time" required value="{{ old('ends_at') }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5">
-                </label>
-                <label class="text-sm font-medium text-slate-700">Grace period in minutes <span class="font-normal text-slate-500">(optional)</span>
-                    <input name="grace_period_minutes" type="number" min="0" max="1440" value="{{ old('grace_period_minutes') }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5">
-                </label>
-                <label class="text-sm font-medium text-slate-700">Break duration in minutes <span class="font-normal text-slate-500">(optional)</span>
-                    <input name="break_duration_minutes" type="number" min="0" max="1440" value="{{ old('break_duration_minutes') }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5">
-                </label>
-                <label class="flex items-center gap-2 self-end pb-3 text-sm text-slate-700">
-                    <input type="hidden" name="ends_next_day" value="0">
-                    <input type="checkbox" name="ends_next_day" value="1" @checked(old('ends_next_day')) class="rounded border-slate-300 text-hazri-700">
-                    Ends on the following day
-                </label>
-                <fieldset class="sm:col-span-2 lg:col-span-3">
-                    <legend class="text-sm font-medium text-slate-700">Scheduled weekdays <span class="font-normal text-slate-500">(leave blank until confirmed)</span></legend>
-                    <div class="mt-2 flex flex-wrap gap-4">
-                        @foreach ([1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 7 => 'Sunday'] as $day => $label)
-                            <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="scheduled_weekdays[]" value="{{ $day }}" @checked(in_array($day, old('scheduled_weekdays', []))) class="rounded border-slate-300 text-hazri-700">{{ $label }}</label>
+    <div class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+            @include('shifts.partials.tabs', ['current' => 'index'])
+            @if ($canManageShifts)
+                <div class="flex flex-wrap gap-2">
+                    @if ($activeShifts->isNotEmpty())
+                        <button type="button" data-dialog-open="bulk-assign" class="btn btn-quiet">
+                            Bulk assign
+                        </button>
+                    @endif
+                    <button type="button" data-dialog-open="create-shift" class="btn btn-primary">
+                        <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
+                        New shift
+                    </button>
+                </div>
+            @endif
+        </div>
+
+        <dl class="grid grid-cols-2 gap-3 md:grid-cols-4">
+            @foreach ([
+                ['label' => 'Active shifts', 'value' => $counts['active'], 'href' => route('shifts.index', ['status' => 'active'])],
+                ['label' => 'Archived shifts', 'value' => $counts['inactive'], 'href' => route('shifts.index', ['status' => 'inactive'])],
+                ['label' => 'Assigned today', 'value' => $counts['assigned_today'], 'href' => route('shifts.assignments', ['state' => 'active'])],
+                ['label' => 'Overnight shifts', 'value' => $counts['overnight'], 'href' => route('shifts.index', ['overnight' => '1'])],
+            ] as $stat)
+                <div class="relative rounded-xl border border-rule bg-white px-4 py-3 hover:border-slate-300">
+                    <dt class="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                        <a href="{{ $stat['href'] }}" class="after:absolute after:inset-0 focus-visible:outline-none">{{ $stat['label'] }}</a>
+                    </dt>
+                    <dd class="mt-1 text-2xl font-bold tabular">{{ number_format($stat['value']) }}</dd>
+                </div>
+            @endforeach
+        </dl>
+
+        @if ($counts['status_options'] === 0)
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rule bg-white px-4 py-3 text-sm">
+                <p class="text-ink-soft">No attendance status categories are configured. Authorized staff cannot record attendance until categories are configured for their branch.</p>
+                <a href="{{ route('shifts.policy') }}" class="font-semibold text-hazri-800 underline underline-offset-2">Configure attendance policy</a>
+            </div>
+        @endif
+
+        <form method="GET" action="{{ route('shifts.index') }}" data-auto-submit class="flex flex-wrap items-end gap-3 rounded-xl border border-rule bg-white p-3">
+            <div class="min-w-48 flex-1">
+                <label for="filter-search" class="sr-only">Search shifts</label>
+                <input id="filter-search" type="search" name="search" value="{{ $filters['search'] }}" placeholder="Search shift name or code" maxlength="100" class="w-full text-sm">
+            </div>
+            <div>
+                <label for="filter-branch" class="sr-only">Branch</label>
+                <select id="filter-branch" name="branch_id" class="text-sm">
+                    <option value="">All branches</option>
+                    @foreach ($branches as $branch)
+                        <option value="{{ $branch->id }}" @selected($filters['branch_id'] === $branch->id)>{{ $branch->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            @if ($departments->isNotEmpty())
+                <div>
+                    <label for="filter-department" class="sr-only">Department</label>
+                    <select id="filter-department" name="department_id" class="max-w-52 text-sm">
+                        <option value="">All departments</option>
+                        @foreach ($departments as $department)
+                            <option value="{{ $department->id }}" @selected($filters['department_id'] === $department->id)>{{ $department->name }} · {{ $department->branch->name }}</option>
                         @endforeach
-                    </div>
-                </fieldset>
-                <div class="sm:col-span-2 lg:col-span-3">
-                    <button class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-hazri-800">Create shift</button>
+                    </select>
                 </div>
-            </form>
-        </section>
-    @endif
+            @endif
+            <div>
+                <label for="filter-status" class="sr-only">Status</label>
+                <select id="filter-status" name="status" class="text-sm">
+                    <option value="">All statuses</option>
+                    <option value="active" @selected($filters['status'] === 'active')>Active</option>
+                    <option value="inactive" @selected($filters['status'] === 'inactive')>Archived</option>
+                </select>
+            </div>
+            <div>
+                <label for="filter-sort" class="sr-only">Sort</label>
+                <select id="filter-sort" name="sort" class="text-sm">
+                    <option value="name" @selected($filters['sort'] === 'name')>Name A–Z</option>
+                    <option value="code" @selected($filters['sort'] === 'code')>Code A–Z</option>
+                    <option value="headcount" @selected($filters['sort'] === 'headcount')>Most assigned</option>
+                    <option value="newest" @selected($filters['sort'] === 'newest')>Newest first</option>
+                </select>
+            </div>
+            <noscript><button class="btn btn-quiet">Apply</button></noscript>
+        </form>
 
-    <section class="mb-8 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div class="border-b border-slate-100 px-5 py-4">
-            <h2 class="font-semibold">Configured shifts</h2>
-            <p class="mt-1 text-sm text-slate-600">No defaults are supplied for working days, lateness or breaks.</p>
-        </div>
-        <div class="divide-y divide-slate-100">
-            @forelse ($shifts as $shift)
-                <div class="p-5">
-                    <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                            <h3 class="font-medium">{{ $shift->name }} <span class="text-sm text-slate-500">({{ $shift->code }})</span></h3>
-                            <p class="mt-1 text-sm text-slate-600">{{ $shift->branch->name }} · {{ $shift->department?->name ?? 'All departments' }} · {{ substr($shift->starts_at, 0, 5) }}–{{ substr($shift->ends_at, 0, 5) }}{{ $shift->ends_next_day ? ' (+1 day)' : '' }}</p>
-                            <p class="mt-1 text-xs text-slate-500">Days: {{ $shift->scheduled_weekdays ? collect($shift->scheduled_weekdays)->map(fn ($day) => [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'][$day])->join(', ') : 'Not configured' }} · Grace: {{ $shift->grace_period_minutes === null ? 'not configured' : $shift->grace_period_minutes.' min' }} · Break: {{ $shift->break_duration_minutes === null ? 'not configured' : $shift->break_duration_minutes.' min' }}</p>
-                            <p class="mt-1 text-xs {{ $shift->is_active ? 'text-emerald-700' : 'text-slate-500' }}">{{ $shift->is_active ? 'Active' : 'Inactive' }}</p>
-                        </div>
-                        @if ($canManageShifts)
-                            <form method="POST" action="{{ route('shifts.status', $shift) }}">
-                                @csrf @method('PATCH')
-                                <input type="hidden" name="is_active" value="{{ $shift->is_active ? 0 : 1 }}">
-                                <button class="rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ $shift->is_active ? 'Deactivate' : 'Reactivate' }}</button>
-                            </form>
-                        @endif
-                    </div>
+        @if ($activeFilters->isNotEmpty())
+            <div class="flex flex-wrap items-center gap-2 text-sm" aria-label="Active filters">
+                <span class="text-ink-soft">{{ $shifts->total() }} {{ $shifts->total() === 1 ? 'shift' : 'shifts' }} match</span>
+                @foreach ($activeFilters as $key => $value)
+                    @php
+                        $chip = match ($key) {
+                            'branch_id' => $branchNames[(int) $value] ?? 'Branch',
+                            'department_id' => $departmentNames[(int) $value] ?? 'Department',
+                            'status' => $value === 'active' ? 'Active' : 'Archived',
+                            'overnight' => 'Overnight',
+                            'search' => '“'.$value.'”',
+                            default => $value,
+                        };
+                    @endphp
+                    <a href="{{ route('shifts.index', array_filter([...request()->except('page'), $key => null])) }}"
+                        class="inline-flex items-center gap-1 rounded-full border border-rule bg-white px-2.5 py-0.5 text-ink hover:border-slate-300"
+                        aria-label="Remove filter {{ $chip }}">{{ $chip }} <span aria-hidden="true" class="text-ink-soft">×</span></a>
+                @endforeach
+                <a href="{{ route('shifts.index') }}" class="font-medium text-hazri-800 underline underline-offset-2">Clear all</a>
+            </div>
+        @endif
+
+        @if ($shifts->isEmpty())
+            <div class="rounded-xl border border-rule bg-white px-6 py-12 text-center">
+                @if ($activeFilters->isNotEmpty())
+                    <p class="font-semibold">No shifts match these filters.</p>
+                    <a href="{{ route('shifts.index') }}" class="mt-3 inline-block text-sm font-semibold text-hazri-800 underline underline-offset-2">Clear filters</a>
+                @else
+                    <p class="font-semibold">No shifts configured yet.</p>
+                    <p class="mx-auto mt-1 max-w-md text-sm text-ink-soft">Create your branch's working shifts with start/end times, breaks, grace periods, and working days.</p>
                     @if ($canManageShifts)
-                        <details class="mt-4">
-                            <summary class="cursor-pointer text-sm font-medium text-hazri-800">Edit shift details</summary>
-                            <form method="POST" action="{{ route('shifts.update', $shift) }}" class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                @csrf @method('PUT')
-                                <input type="hidden" name="branch_id" value="{{ $shift->branch_id }}">
-                                <label class="text-sm">Department
-                                    <select name="department_id" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
-                                        <option value="">All departments</option>
-                                        @foreach ($departments->where('branch_id', $shift->branch_id) as $department)<option value="{{ $department->id }}" @selected($shift->department_id === $department->id)>{{ $department->name }}</option>@endforeach
-                                    </select>
-                                </label>
-                                <label class="text-sm">Code<input name="code" required maxlength="64" value="{{ $shift->code }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                                <label class="text-sm">Name<input name="name" required maxlength="255" value="{{ $shift->name }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                                <label class="text-sm">Start<input name="starts_at" type="time" required value="{{ substr($shift->starts_at, 0, 5) }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                                <label class="text-sm">End<input name="ends_at" type="time" required value="{{ substr($shift->ends_at, 0, 5) }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                                <label class="text-sm">Grace minutes<input name="grace_period_minutes" type="number" min="0" max="1440" value="{{ $shift->grace_period_minutes }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                                <label class="text-sm">Break minutes<input name="break_duration_minutes" type="number" min="0" max="1440" value="{{ $shift->break_duration_minutes }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                                <label class="flex items-center gap-2 text-sm"><input type="hidden" name="ends_next_day" value="0"><input type="checkbox" name="ends_next_day" value="1" @checked($shift->ends_next_day)> Ends next day</label>
-                                <fieldset class="sm:col-span-2 lg:col-span-3">
-                                    <legend class="text-sm">Scheduled weekdays</legend>
-                                    <div class="mt-2 flex flex-wrap gap-4">
-                                        @foreach ([1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 7 => 'Sunday'] as $day => $label)
-                                            <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="scheduled_weekdays[]" value="{{ $day }}" @checked(in_array($day, $shift->scheduled_weekdays ?? []))>{{ $label }}</label>
-                                        @endforeach
-                                    </div>
-                                </fieldset>
-                                <div class="sm:col-span-2 lg:col-span-3"><button class="rounded-lg bg-hazri-700 px-4 py-2 text-sm font-semibold text-white">Save shift</button></div>
-                            </form>
-                        </details>
+                        <button type="button" data-dialog-open="create-shift" class="btn btn-primary mt-4">Create the first shift</button>
                     @endif
-                </div>
-            @empty
-                <p class="p-5 text-sm text-slate-600">No shifts have been configured for your branches.</p>
-            @endforelse
-        </div>
-        <div class="px-5 py-4">{{ $shifts->links() }}</div>
-    </section>
+                @endif
+            </div>
+        @else
+            <div class="overflow-visible rounded-xl border border-rule bg-white">
+                <table class="w-full text-sm">
+                    <thead class="border-b border-rule bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-ink-soft max-md:hidden">
+                        <tr>
+                            <th scope="col" class="px-4 py-2.5">Shift</th>
+                            <th scope="col" class="px-4 py-2.5">Timing &amp; hours</th>
+                            <th scope="col" class="px-4 py-2.5">Working days</th>
+                            <th scope="col" class="px-4 py-2.5 text-right">Assigned</th>
+                            <th scope="col" class="px-4 py-2.5">Status</th>
+                            @if ($canManageShifts)
+                                <th scope="col" class="px-4 py-2.5 text-right"><span class="sr-only">Actions</span></th>
+                            @endif
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-rule">
+                        @foreach ($shifts as $shift)
+                            @php
+                                $days = $shift->weekdayLabels();
+                            @endphp
+                            <tr class="hover:bg-hazri-50/50 max-md:grid max-md:grid-cols-[1fr_auto] max-md:gap-x-3 max-md:gap-y-1.5 max-md:px-4 max-md:py-3">
+                                <td class="px-4 py-3 max-md:p-0">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="font-semibold text-ink">{{ $shift->name }}</span>
+                                        <span class="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold tabular text-ink-soft">{{ $shift->code }}</span>
+                                        @if ($shift->ends_next_day)
+                                            <span class="rounded bg-hazri-50 px-1.5 py-0.5 text-[11px] font-semibold text-hazri-800">Overnight</span>
+                                        @endif
+                                    </div>
+                                    <p class="mt-0.5 text-xs text-ink-soft">{{ $shift->branch->name }} · {{ $shift->department?->name ?? 'All departments' }}</p>
+                                </td>
+                                <td class="px-4 py-3 max-md:col-span-2 max-md:p-0">
+                                    <p class="font-medium tabular text-ink">{{ $shift->timingLabel() }} <span class="font-normal text-ink-soft">· {{ $shift->formattedNetHours() }} net</span></p>
+                                    <p class="mt-0.5 text-xs text-ink-soft">
+                                        Break: {{ $shift->break_duration_minutes !== null ? $shift->break_duration_minutes.'m' : 'Not set' }}
+                                        · Grace: {{ $shift->grace_period_minutes !== null ? $shift->grace_period_minutes.'m' : 'Not set' }}
+                                    </p>
+                                </td>
+                                <td class="px-4 py-3 max-md:col-span-2 max-md:p-0">
+                                    @if ($days !== [])
+                                        <div class="flex flex-wrap gap-1">
+                                            @foreach (\App\Models\Shift::WEEKDAYS as $dayNum => $dayLabel)
+                                                @php($on = in_array($dayNum, $shift->scheduled_weekdays ?? [], true))
+                                                <span class="rounded px-1.5 py-0.5 text-[11px] font-medium {{ $on ? 'bg-hazri-50 text-hazri-800' : 'text-slate-400' }}">{{ $dayLabel }}</span>
+                                            @endforeach
+                                        </div>
+                                    @else
+                                        <span class="text-xs text-ink-soft">Not configured</span>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-3 text-right tabular max-md:col-start-1 max-md:p-0 max-md:text-left">
+                                    <a href="{{ route('shifts.assignments', ['shift_id' => $shift->id, 'state' => 'active']) }}"
+                                        class="font-semibold text-hazri-800 hover:underline">
+                                        {{ $shift->active_assignments_count }} {{ $shift->active_assignments_count === 1 ? 'person' : 'people' }}
+                                    </a>
+                                </td>
+                                <td class="px-4 py-3 max-md:col-start-2 max-md:row-start-1 max-md:p-0 max-md:text-right">
+                                    <x-stamp :status="$shift->is_active ? 'active' : 'inactive'" />
+                                </td>
+                                @if ($canManageShifts)
+                                    <td class="px-4 py-3 text-right max-md:col-start-2 max-md:p-0">
+                                        <details data-menu class="relative inline-block text-left">
+                                            <summary class="btn btn-quiet list-none px-2.5 py-1.5 text-xs">
+                                                Actions
+                                                <svg aria-hidden="true" class="size-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6l4 4 4-4"/></svg>
+                                            </summary>
+                                            <div class="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-rule bg-white py-1 text-sm shadow-lg">
+                                                <button type="button" data-dialog-open="edit-shift-{{ $shift->id }}" class="block w-full px-3.5 py-2 text-left hover:bg-hazri-50">
+                                                    Edit shift
+                                                </button>
+                                                <button type="button" data-dialog-open="duplicate-shift-{{ $shift->id }}" class="block w-full px-3.5 py-2 text-left hover:bg-hazri-50">
+                                                    Duplicate shift
+                                                </button>
+                                                @if ($shift->is_active)
+                                                    <button type="button" data-dialog-open="bulk-assign" data-bulk-shift-id="{{ $shift->id }}" class="block w-full px-3.5 py-2 text-left hover:bg-hazri-50">
+                                                        Assign employees
+                                                    </button>
+                                                @endif
+                                                <form method="POST" action="{{ route('shifts.status', $shift) }}"
+                                                    data-confirm="{{ $shift->is_active ? 'Archive this shift? Existing assignments stay in history, but no new employees can be assigned to it.' : 'Reactivate this shift so employees can be assigned to it again?' }}"
+                                                    data-confirm-title="{{ $shift->is_active ? 'Archive shift' : 'Reactivate shift' }}"
+                                                    data-confirm-button="{{ $shift->is_active ? 'Archive' : 'Reactivate' }}">
+                                                    @csrf @method('PATCH')
+                                                    <input type="hidden" name="is_active" value="{{ $shift->is_active ? 0 : 1 }}">
+                                                    <button class="block w-full px-3.5 py-2 text-left {{ $shift->is_active ? 'text-red-700 hover:bg-red-50' : 'text-ink hover:bg-hazri-50' }}">
+                                                        {{ $shift->is_active ? 'Archive shift' : 'Reactivate shift' }}
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </details>
+                                    </td>
+                                @endif
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+            {{ $shifts->links() }}
+        @endif
+    </div>
 
     @if ($canManageShifts)
-        <section class="mb-8 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
-            <h2 class="text-base font-semibold">Assign a shift</h2>
-            <p class="mt-1 text-sm text-slate-600">Assignments are effective-dated and retained. An employee cannot have overlapping assignments.</p>
-            <form method="POST" action="{{ route('shifts.assignments.store') }}" class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {{-- Create shift drawer --}}
+        <dialog id="create-shift" data-dialog @if ($failedDrawer === 'create-shift') data-open-on-load @endif aria-labelledby="create-shift-title"
+            class="drawer m-0 ml-auto h-dvh max-h-none w-full max-w-md border-l border-rule bg-white p-0 text-ink shadow-2xl">
+            <form method="POST" action="{{ route('shifts.store') }}" data-shift-form class="flex h-full flex-col">
                 @csrf
-                <label class="text-sm font-medium text-slate-700">Employee ID<input name="employee_code" required maxlength="64" value="{{ old('employee_code') }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                <label class="text-sm font-medium text-slate-700">Shift
-                    <select name="shift_id" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">
-                        @foreach ($activeShifts as $shift)<option value="{{ $shift->id }}">{{ $shift->code }} · {{ $shift->branch->name }}</option>@endforeach
-                    </select>
-                </label>
-                <label class="text-sm font-medium text-slate-700">Effective from<input name="effective_from" type="date" required value="{{ old('effective_from', today()->format('Y-m-d')) }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                <label class="text-sm font-medium text-slate-700">Effective until <span class="font-normal text-slate-500">(optional)</span><input name="effective_until" type="date" value="{{ old('effective_until') }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                <div class="sm:col-span-2 lg:col-span-4"><button class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Add assignment</button></div>
-            </form>
-        </section>
-    @endif
-
-    <section class="mb-8 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <h2 class="border-b border-slate-100 px-5 py-4 font-semibold">Shift assignment history</h2>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th class="px-5 py-3">Employee</th><th class="px-5 py-3">Shift</th><th class="px-5 py-3">Effective dates</th></tr></thead>
-                <tbody class="divide-y divide-slate-100">
-                    @forelse ($assignments as $assignment)
-                        <tr>
-                            <td class="px-5 py-3">{{ $assignment->employee->employee_code }} · {{ $assignment->employee->full_name }}</td>
-                            <td class="px-5 py-3">{{ $assignment->shift->name }} · {{ $assignment->shift->branch->name }}</td>
-                            <td class="px-5 py-3">
-                                {{ $assignment->effective_from->format('Y-m-d') }} – {{ $assignment->effective_until?->format('Y-m-d') ?? ($assignment->cancelled_at ? 'Cancelled' : 'Ongoing') }}
-                                @if ($canManageShifts && $assignment->effective_until === null && $assignment->cancelled_at === null)
-                                    <form method="POST" action="{{ route('shifts.assignments.end', $assignment) }}" class="mt-2 flex flex-wrap items-center gap-2">
-                                        @csrf @method('PATCH')
-                                        <label class="text-xs">End on <input type="date" name="effective_until" required min="{{ $assignment->effective_from->format('Y-m-d') }}" value="{{ today()->format('Y-m-d') }}" class="rounded border border-slate-300 px-2 py-1"></label>
-                                        <button class="rounded border border-slate-300 px-2 py-1 text-xs">Save end date</button>
-                                    </form>
-                                @endif
-                            </td>
-                        </tr>
-                    @empty
-                        <tr><td colspan="3" class="px-5 py-4 text-slate-600">No shift assignments yet.</td></tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-        <div class="px-5 py-4">{{ $assignments->links() }}</div>
-    </section>
-
-    @if ($canManagePolicy)
-        <section class="mb-8 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
-            <h2 class="text-base font-semibold">Configure attendance status options</h2>
-            <p class="mt-1 text-sm text-slate-600">No attendance categories are preselected. Configure labels approved for each branch; no late/absence calculation is performed.</p>
-            <form method="POST" action="{{ route('attendance.status-options.store') }}" class="mt-5 grid gap-4 sm:grid-cols-3">
-                @csrf
-                <label class="text-sm font-medium text-slate-700">Branch<select name="branch_id" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5">@foreach ($branches as $branch)<option value="{{ $branch->id }}">{{ $branch->name }}</option>@endforeach</select></label>
-                <label class="text-sm font-medium text-slate-700">Option code<input name="code" maxlength="32" required placeholder="e.g. PRESENT" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                <label class="text-sm font-medium text-slate-700">Display label<input name="label" maxlength="64" required placeholder="Owner-defined category" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5"></label>
-                <div class="sm:col-span-3"><button class="rounded-lg bg-hazri-700 px-4 py-2.5 text-sm font-semibold text-white">Add status option</button></div>
-            </form>
-        </section>
-    @endif
-
-    <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <h2 class="border-b border-slate-100 px-5 py-4 font-semibold">Attendance status options</h2>
-        <div class="divide-y divide-slate-100">
-            @forelse ($statusOptions as $option)
-                <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-                    <p class="text-sm"><span class="font-medium">{{ $option->label }}</span> <span class="text-slate-500">({{ $option->code }}) · {{ $option->branch->name }} · {{ $option->is_active ? 'Active' : 'Inactive' }}</span></p>
-                    @if ($canManagePolicy)
-                        <form method="POST" action="{{ route('attendance.status-options.update', $option) }}">
-                            @csrf @method('PATCH')
-                            <input type="hidden" name="is_active" value="{{ $option->is_active ? 0 : 1 }}">
-                            <button class="rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ $option->is_active ? 'Deactivate' : 'Reactivate' }}</button>
-                        </form>
-                    @endif
+                <header class="flex items-center justify-between border-b border-rule px-5 py-4">
+                    <div>
+                        <h2 id="create-shift-title" class="text-base font-semibold">Create shift</h2>
+                        <p class="text-xs text-ink-soft">Define timing, break, grace period and working days.</p>
+                    </div>
+                    <button type="button" data-dialog-close class="rounded p-1 text-ink-soft hover:bg-paper hover:text-ink" aria-label="Close">
+                        <svg aria-hidden="true" class="size-5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                    </button>
+                </header>
+                <div class="flex-1 overflow-y-auto px-5 py-4">
+                    @include('shifts.partials.shift-form-fields', [
+                        'shift' => null,
+                        'branches' => $branches,
+                        'departments' => $departments,
+                        'isEdit' => false,
+                        'isDuplicate' => false,
+                        'drawerId' => 'create-shift',
+                    ])
                 </div>
-            @empty
-                <p class="px-5 py-4 text-sm text-slate-600">No attendance status categories are configured. Authorized staff cannot record attendance until categories are configured for their branch.</p>
-            @endforelse
-        </div>
-        <div class="px-5 py-4">{{ $statusOptions->links() }}</div>
-    </section>
+                <footer class="flex justify-end gap-2 border-t border-rule px-5 py-4">
+                    <button type="button" data-dialog-close class="btn btn-quiet">Cancel</button>
+                    <button class="btn btn-primary">Create shift</button>
+                </footer>
+            </form>
+        </dialog>
+
+        {{-- Edit & Duplicate drawers for shifts on this page --}}
+        @foreach ($shifts as $shift)
+            <dialog id="edit-shift-{{ $shift->id }}" data-dialog @if ($failedDrawer === 'edit-shift-'.$shift->id) data-open-on-load @endif aria-labelledby="edit-shift-title-{{ $shift->id }}"
+                class="drawer m-0 ml-auto h-dvh max-h-none w-full max-w-md border-l border-rule bg-white p-0 text-ink shadow-2xl">
+                <form method="POST" action="{{ route('shifts.update', $shift) }}" data-shift-form class="flex h-full flex-col">
+                    @csrf @method('PUT')
+                    <header class="flex items-center justify-between border-b border-rule px-5 py-4">
+                        <div>
+                            <h2 id="edit-shift-title-{{ $shift->id }}" class="text-base font-semibold">Edit {{ $shift->name }}</h2>
+                            <p class="text-xs text-ink-soft">{{ $shift->code }} · {{ $shift->branch->name }}</p>
+                        </div>
+                        <button type="button" data-dialog-close class="rounded p-1 text-ink-soft hover:bg-paper hover:text-ink" aria-label="Close">
+                            <svg aria-hidden="true" class="size-5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                        </button>
+                    </header>
+                    <div class="flex-1 overflow-y-auto px-5 py-4">
+                        @include('shifts.partials.shift-form-fields', [
+                            'shift' => $shift,
+                            'branches' => $branches,
+                            'departments' => $departments,
+                            'isEdit' => true,
+                            'isDuplicate' => false,
+                            'drawerId' => 'edit-shift-'.$shift->id,
+                        ])
+                    </div>
+                    <footer class="flex justify-end gap-2 border-t border-rule px-5 py-4">
+                        <button type="button" data-dialog-close class="btn btn-quiet">Cancel</button>
+                        <button class="btn btn-primary">Save changes</button>
+                    </footer>
+                </form>
+            </dialog>
+
+            <dialog id="duplicate-shift-{{ $shift->id }}" data-dialog @if ($failedDrawer === 'duplicate-shift-'.$shift->id) data-open-on-load @endif aria-labelledby="duplicate-shift-title-{{ $shift->id }}"
+                class="drawer m-0 ml-auto h-dvh max-h-none w-full max-w-md border-l border-rule bg-white p-0 text-ink shadow-2xl">
+                <form method="POST" action="{{ route('shifts.duplicate', $shift) }}" data-shift-form class="flex h-full flex-col">
+                    @csrf
+                    <header class="flex items-center justify-between border-b border-rule px-5 py-4">
+                        <div>
+                            <h2 id="duplicate-shift-title-{{ $shift->id }}" class="text-base font-semibold">Duplicate {{ $shift->name }}</h2>
+                            <p class="text-xs text-ink-soft">Creates a new shift pre-filled from {{ $shift->code }}.</p>
+                        </div>
+                        <button type="button" data-dialog-close class="rounded p-1 text-ink-soft hover:bg-paper hover:text-ink" aria-label="Close">
+                            <svg aria-hidden="true" class="size-5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                        </button>
+                    </header>
+                    <div class="flex-1 overflow-y-auto px-5 py-4">
+                        @include('shifts.partials.shift-form-fields', [
+                            'shift' => $shift,
+                            'branches' => $branches,
+                            'departments' => $departments,
+                            'isEdit' => false,
+                            'isDuplicate' => true,
+                            'drawerId' => 'duplicate-shift-'.$shift->id,
+                        ])
+                    </div>
+                    <footer class="flex justify-end gap-2 border-t border-rule px-5 py-4">
+                        <button type="button" data-dialog-close class="btn btn-quiet">Cancel</button>
+                        <button class="btn btn-primary">Create duplicate</button>
+                    </footer>
+                </form>
+            </dialog>
+        @endforeach
+
+        @if ($activeShifts->isNotEmpty())
+            @include('shifts.partials.bulk-assign-drawer', [
+                'activeShifts' => $activeShifts,
+                'eligibleEmployees' => $eligibleEmployees,
+                'branches' => $branches,
+                'departments' => $departments,
+                'returnTo' => 'index',
+            ])
+        @endif
+    @endif
 @endsection
