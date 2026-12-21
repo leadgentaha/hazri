@@ -210,12 +210,20 @@ class BiometricDeviceController extends Controller
     public function windowsInstaller(Request $request): Response
     {
         abort_unless($request->user()->can('attendance.view'), 403);
-        $b64 = base64_encode($this->bridgeScriptSource());
+        $bridgeB64 = base64_encode($this->bridgeScriptSource());
+        $vbs = implode("\r\n", [
+            'Set sh = CreateObject("WScript.Shell")',
+            'home = sh.ExpandEnvironmentStrings("%USERPROFILE%")',
+            'cmd = "cmd /c node """ & home & "\.hazri\hazri-zkteco-bridge.mjs"" > """ & home & "\.hazri\bridge.log"" 2>&1"',
+            'sh.Run cmd, 0, False',
+            '',
+        ]);
+        $vbsB64 = base64_encode($vbs);
 
         $bat = <<<BAT
 @echo off
 setlocal
-set "HAZRI_DIR=%USERPROFILE%\\.hazri"
+set "HAZRI_DIR=%USERPROFILE%\.hazri"
 if not exist "%HAZRI_DIR%" mkdir "%HAZRI_DIR%"
 
 where node >nul 2>nul
@@ -225,20 +233,19 @@ if errorlevel 1 (
     exit /b 1
 )
 
-powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%HAZRI_DIR%\\hazri-zkteco-bridge.mjs', [Convert]::FromBase64String('{$b64}'))"
+powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%HAZRI_DIR%\hazri-zkteco-bridge.mjs', [Convert]::FromBase64String('{$bridgeB64}')); [IO.File]::WriteAllBytes('%HAZRI_DIR%\hazri-bridge-silent.vbs', [Convert]::FromBase64String('{$vbsB64}'))"
+if errorlevel 1 (
+    echo Failed to write bridge files into %HAZRI_DIR%.
+    pause
+    exit /b 1
+)
 
-(
-    echo Set sh = CreateObject("WScript.Shell"^)
-    echo home = sh.ExpandEnvironmentStrings("%%USERPROFILE%%"^)
-    echo sh.Run "cmd /c node """ ^& home ^& "\\.hazri\\hazri-zkteco-bridge.mjs"" > """ ^& home ^& "\\.hazri\\bridge.log"" 2>&1", 0, False
-) > "%HAZRI_DIR%\\hazri-bridge-silent.vbs"
+schtasks /Create /TN "HazriZKTecoBridge" /TR "wscript.exe \"%HAZRI_DIR%\hazri-bridge-silent.vbs\"" /SC ONLOGON /RL LIMITED /F >nul
+wscript.exe "%HAZRI_DIR%\hazri-bridge-silent.vbs"
 
-schtasks /Create /TN "HazriZKTecoBridge" /TR "wscript.exe \"%HAZRI_DIR%\\hazri-bridge-silent.vbs\"" /SC ONLOGON /RL LIMITED /F >nul
-wscript.exe "%HAZRI_DIR%\\hazri-bridge-silent.vbs"
-
-echo.
-echo Hazri ZKTeco Bridge installed and running silently in the background!
-echo It will auto-start every time you sign in to Windows (no terminal window needed).
+timeout /t 2 /nobreak >nul
+powershell -NoProfile -Command "try { \$r = Invoke-RestMethod -Uri 'http://127.0.0.1:4375/health' -TimeoutSec 3; if (\$r.ok) { Write-Host 'SUCCESS: Hazri ZKTeco Bridge is running in the background (http://127.0.0.1:4375).' -ForegroundColor Green } else { throw 'Not ok' } } catch { Write-Host 'WARNING: Bridge did not respond yet. Check %HAZRI_DIR%\bridge.log' -ForegroundColor Yellow }"
+echo It will auto-start every time you sign in to Windows (no restart or terminal needed).
 echo.
 pause
 BAT;
