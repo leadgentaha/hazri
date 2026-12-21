@@ -364,4 +364,70 @@ class BiometricDeviceTest extends TestCase
         $this->assertSame('17:05:00', $record->check_out);
         $this->assertSame('reviewed', $record->workflow_state);
     }
+
+    public function test_ingest_ignores_punches_before_december_first_or_before_joining_date(): void
+    {
+        $branch = Branch::query()->create(['code' => 'HO', 'name' => 'Headoffice', 'is_active' => true]);
+        $designation = Designation::query()->create(['name' => 'Staff', 'is_active' => true]);
+        $shift = Shift::query()->create([
+            'branch_id' => $branch->id,
+            'code' => 'HO',
+            'name' => 'Headoffice Shift',
+            'starts_at' => '09:00:00',
+            'ends_at' => '17:00:00',
+            'grace_period_minutes' => 15,
+            'scheduled_weekdays' => [1, 2, 3, 4, 5, 6, 7],
+            'is_active' => true,
+        ]);
+        $emp = Employee::query()->create([
+            'employee_code' => '1020',
+            'full_name' => 'Taha',
+            'joining_date' => '2026-12-05',
+            'employment_type' => 'Full-time',
+            'status' => 'active',
+            'branch_id' => $branch->id,
+            'designation_id' => $designation->id,
+        ]);
+        EmployeeShiftAssignment::query()->create([
+            'employee_id' => $emp->id,
+            'shift_id' => $shift->id,
+            'effective_from' => '2026-12-01',
+        ]);
+        AttendanceStatusOption::query()->create([
+            'branch_id' => $branch->id,
+            'code' => 'HO',
+            'label' => 'Present',
+            'is_active' => true,
+        ]);
+
+        $operator = User::factory()->create();
+        $operator->assignRole('attendance-operator');
+        $operator->branches()->attach($branch);
+
+        $device = BiometricDevice::query()->create([
+            'branch_id' => $branch->id,
+            'name' => 'ZKTeco k50',
+            'ip_address' => '192.168.1.201',
+            'port' => 4370,
+            'protocol' => 'tcp',
+            'connection_mode' => 'bridge',
+            'auto_create_attendance' => true,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($operator)
+            ->postJson(route('attendance.devices.ingest', $device), [
+                'punches' => [
+                    ['device_user_id' => '1020', 'punched_at' => '2026-09-15 09:00:00'],
+                    ['device_user_id' => '1020', 'punched_at' => '2026-12-02 09:00:00'],
+                    ['device_user_id' => '1020', 'punched_at' => '2026-12-10 09:05:00'],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('summary.stored', 1)
+            ->assertJsonPath('summary.attendance_created', 1);
+
+        $this->assertSame(1, BiometricAttendanceLog::query()->count());
+        $this->assertSame('2026-12-10', AttendanceRecord::query()->where('employee_id', $emp->id)->firstOrFail()->work_date->format('Y-m-d'));
+    }
 }

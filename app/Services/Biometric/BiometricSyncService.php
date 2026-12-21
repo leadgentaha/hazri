@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\DB;
 
 class BiometricSyncService
 {
+    private const MIN_PUNCH_DATE = '2026-12-01';
+
     public function __construct(
         private readonly AttendancePayrollCalculator $calculator,
     ) {}
@@ -34,7 +36,7 @@ class BiometricSyncService
             ->where('branch_id', $device->branch_id)
             ->where('status', 'active')
             ->whereNull('archived_at')
-            ->get(['id', 'employee_code', 'branch_id', 'department_id']);
+            ->get(['id', 'employee_code', 'branch_id', 'department_id', 'joining_date']);
 
         $lookup = [];
         foreach ($employees as $emp) {
@@ -52,12 +54,17 @@ class BiometricSyncService
         DB::transaction(function () use ($device, $punches, $lookup, &$storedLogs, &$matchedEmpIds): void {
             foreach ($punches as $punch) {
                 $uid = trim((string) ($punch['device_user_id'] ?? ''));
-                $punchedAt = CarbonImmutable::parse($punch['punched_at'])->format('Y-m-d H:i:s');
-                if ($uid === '') {
+                $parsedAt = CarbonImmutable::parse($punch['punched_at']);
+                $punchedDate = $parsedAt->format('Y-m-d');
+                $punchedAt = $parsedAt->format('Y-m-d H:i:s');
+                if ($uid === '' || $punchedDate < self::MIN_PUNCH_DATE) {
                     continue;
                 }
 
                 $emp = $lookup[strtolower($uid)] ?? $lookup[ltrim($uid, '0') ?: '0'] ?? null;
+                if ($emp && $emp->joining_date && $punchedDate < $emp->joining_date->format('Y-m-d')) {
+                    continue;
+                }
                 if ($emp) {
                     $matchedEmpIds[$emp->id] = true;
                 }
