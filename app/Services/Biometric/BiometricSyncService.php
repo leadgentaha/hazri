@@ -92,7 +92,13 @@ class BiometricSyncService
         $updated = 0;
 
         if ($device->auto_create_attendance) {
-            [$created, $updated] = $this->syncLogsToAttendance($device, $storedLogs, $actorId);
+            $unlinkedLogs = BiometricAttendanceLog::query()
+                ->where('biometric_device_id', $device->id)
+                ->whereNull('attendance_record_id')
+                ->whereNotNull('employee_id')
+                ->get();
+            $logsToSync = collect($storedLogs)->merge($unlinkedLogs)->unique('id')->values()->all();
+            [$created, $updated] = $this->syncLogsToAttendance($device, $logsToSync, $actorId);
         }
 
         $device->update([
@@ -128,23 +134,26 @@ class BiometricSyncService
      * @param  list<BiometricAttendanceLog>  $logs
      * @return array{0: int, 1: int}
      */
-    private function syncLogsToAttendance(BiometricDevice $device, array $logs, int $actorId): array
+    public function syncLogsToAttendance(BiometricDevice $device, array $logs, int $actorId): array
     {
-        $presentOption = AttendanceStatusOption::query()
+        $branchOptions = AttendanceStatusOption::query()
             ->where('branch_id', $device->branch_id)
             ->where('is_active', true)
-            ->whereRaw('LOWER(code) = ?', ['present'])
-            ->first();
+            ->orderBy('id')
+            ->get();
+
+        $presentOption = $branchOptions->first(fn (AttendanceStatusOption $o) => strtolower($o->code) === 'present')
+            ?? $branchOptions->first(fn (AttendanceStatusOption $o) => strtolower($o->label) === 'present')
+            ?? $branchOptions->first(fn (AttendanceStatusOption $o) => strtolower($o->code) === 'p' || str_starts_with(strtolower($o->label), 'present'))
+            ?? $branchOptions->first(fn (AttendanceStatusOption $o) => ! in_array(strtolower($o->code), ['absent', 'leave', 'off', 'late'], true) && ! str_contains(strtolower($o->label), 'absent'))
+            ?? $branchOptions->first();
 
         if (! $presentOption) {
             return [0, 0];
         }
 
-        $lateOption = AttendanceStatusOption::query()
-            ->where('branch_id', $device->branch_id)
-            ->where('is_active', true)
-            ->whereRaw('LOWER(code) = ?', ['late'])
-            ->first();
+        $lateOption = $branchOptions->first(fn (AttendanceStatusOption $o) => strtolower($o->code) === 'late')
+            ?? $branchOptions->first(fn (AttendanceStatusOption $o) => strtolower($o->label) === 'late' || str_starts_with(strtolower($o->label), 'late'));
 
         $grouped = collect($logs)
             ->filter(fn (BiometricAttendanceLog $log) => $log->employee_id !== null)
@@ -240,7 +249,7 @@ class BiometricSyncService
                     if ($checkOut && (! $record->check_out || $checkOut > $record->check_out)) {
                         $updates['check_out'] = $checkOut;
                     }
-                    if ($record->workflow_state === 'entered') {
+                    if (in_array($record->workflow_state, ['entered', 'submitted', 'returned'], true)) {
                         $updates['workflow_state'] = 'reviewed';
                         $updates['reviewed_by'] = $actorId;
                         $updates['reviewed_at'] = now();
