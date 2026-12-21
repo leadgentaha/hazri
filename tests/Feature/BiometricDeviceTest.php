@@ -161,23 +161,27 @@ class BiometricDeviceTest extends TestCase
         $this->assertSame('08:55:00', $rec1->check_in);
         $this->assertSame('17:05:00', $rec1->check_out);
         $this->assertSame('reviewed', $rec1->workflow_state);
+        $this->assertStringContainsString('On time', (string) $rec1->note);
+        $this->assertStringContainsString('Checked out on time', (string) $rec1->note);
 
         $rec2 = AttendanceRecord::query()->where('employee_id', $emp2->id)->firstOrFail();
         $this->assertSame($late->id, $rec2->status_option_id);
         $this->assertSame('09:30:00', $rec2->check_in);
         $this->assertNull($rec2->check_out);
         $this->assertSame('reviewed', $rec2->workflow_state);
+        $this->assertStringContainsString('Late (30m late)', (string) $rec2->note);
 
-        // Subsequent checkout punch in a later sync updates check_out automatically
+        // Subsequent early checkout punch in a later sync updates check_out and auto-note
         $this->actingAs($operator)
             ->postJson(route('attendance.devices.ingest', $device), [
                 'punches' => [
-                    ['device_user_id' => 'LHR-012', 'punched_at' => '2026-12-18 18:10:00', 'punch_state' => 1],
+                    ['device_user_id' => 'LHR-012', 'punched_at' => '2026-12-18 16:30:00', 'punch_state' => 1],
                 ],
             ])
             ->assertOk()
             ->assertJsonPath('summary.attendance_updated', 1);
-        $this->assertSame('18:10:00', $rec2->fresh()->check_out);
+        $this->assertSame('16:30:00', $rec2->fresh()->check_out);
+        $this->assertStringContainsString('Checked out early (30m early)', (string) $rec2->fresh()->note);
 
         // Re-sending the exact same punches is idempotent
         $this->actingAs($operator)

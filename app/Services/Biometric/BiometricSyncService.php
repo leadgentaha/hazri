@@ -186,11 +186,12 @@ class BiometricSyncService
             $checkIn = $firstPunch->format('H:i:s');
             $checkOut = $lastPunch?->format('H:i:s');
 
-            $isLate = $lateOption !== null
-                && $this->calculator->minutesLate($checkIn, $shift->starts_at, (int) $shift->grace_period_minutes) > 0;
+            $lateMinutes = $this->calculator->minutesLate($checkIn, $shift->starts_at, (int) $shift->grace_period_minutes);
+            $isLate = $lateOption !== null && $lateMinutes > 0;
             $statusOption = $isLate ? $lateOption : $presentOption;
+            $autoNote = $this->buildAutoNote($device, $lateMinutes, $checkOut, $shift->starts_at, $shift->ends_at);
 
-            DB::transaction(function () use ($device, $employeeId, $shift, $workDate, $checkIn, $checkOut, $statusOption, $allDayLogs, $actorId, &$created, &$updated): void {
+            DB::transaction(function () use ($employeeId, $shift, $workDate, $checkIn, $checkOut, $statusOption, $autoNote, $allDayLogs, $actorId, &$created, &$updated): void {
                 $record = AttendanceRecord::query()
                     ->where('employee_id', (int) $employeeId)
                     ->where('shift_id', $shift->id)
@@ -206,7 +207,7 @@ class BiometricSyncService
                         'work_date' => $workDate,
                         'check_in' => $checkIn,
                         'check_out' => $checkOut,
-                        'note' => 'Synced from ZKTeco: '.$device->name,
+                        'note' => $autoNote,
                         'workflow_state' => 'reviewed',
                         'entered_by' => $actorId,
                         'reviewed_by' => $actorId,
@@ -244,6 +245,9 @@ class BiometricSyncService
                         $updates['reviewed_by'] = $actorId;
                         $updates['reviewed_at'] = now();
                     }
+                    if ($updates !== [] || ($record->note !== $autoNote && str_contains((string) $record->note, 'Synced from ZKTeco:'))) {
+                        $updates['note'] = $autoNote;
+                    }
                     if ($updates !== []) {
                         $record->update($updates);
                         $updated++;
@@ -258,5 +262,47 @@ class BiometricSyncService
         }
 
         return [$created, $updated];
+    }
+
+    private function buildAutoNote(BiometricDevice $device, int $lateMinutes, ?string $checkOut, ?string $shiftStart, ?string $shiftEnd): string
+    {
+        $parts = [$lateMinutes > 0 ? "Late ({$lateMinutes}m late)" : 'On time'];
+
+        if ($checkOut && $shiftEnd) {
+            $earlyMinutes = $this->minutesEarly($checkOut, $shiftStart, $shiftEnd);
+            $parts[] = $earlyMinutes > 0
+                ? "Checked out early ({$earlyMinutes}m early)"
+                : 'Checked out on time';
+        }
+
+        $parts[] = 'Synced from ZKTeco: '.$device->name;
+
+        return implode(' · ', $parts);
+    }
+
+    private function minutesEarly(string $checkOut, ?string $shiftStart, string $shiftEnd): int
+    {
+        $toSeconds = static function (string $time): int {
+            $parts = array_map('intval', explode(':', $time) + [0, 0, 0]);
+
+            return $parts[0] * 3600 + $parts[1] * 60 + $parts[2];
+        };
+
+        $outSec = $toSeconds($checkOut);
+        $endSec = $toSeconds($shiftEnd);
+        $startSec = $shiftStart ? $toSeconds($shiftStart) : null;
+
+        if ($startSec !== null && $endSec <= $startSec) {
+            $endSec += 86400;
+            if ($outSec < $startSec) {
+                $outSec += 86400;
+            }
+        }
+
+        if ($outSec >= $endSec) {
+            return 0;
+        }
+
+        return intdiv($endSec - $outSec + 59, 60);
     }
 }
