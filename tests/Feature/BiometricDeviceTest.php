@@ -336,6 +336,7 @@ class BiometricDeviceTest extends TestCase
             'is_active' => true,
         ]);
 
+        $creator = User::factory()->create();
         BiometricDevice::query()->create([
             'branch_id' => $branch->id,
             'name' => 'ZKTeco k50',
@@ -346,6 +347,7 @@ class BiometricDeviceTest extends TestCase
             'connection_mode' => 'direct',
             'auto_create_attendance' => true,
             'is_active' => true,
+            'created_by' => $creator->id,
         ]);
 
         $this->get('/iclock/cdata?SN=K50-SN-999&options=all')
