@@ -160,49 +160,76 @@ if (bridgeStatusEl) {
         });
     });
 
+    const pullSingleDevice = async (btn) => {
+        const id = btn.dataset.id;
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Pulling…';
+        try {
+            if (btn.dataset.mode === 'bridge') {
+                const bRes = await fetch(`${BRIDGE_URL}/pull`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ip: btn.dataset.ip, port: Number(btn.dataset.port), comm_key: Number(btn.dataset.commKey || 0) }),
+                });
+                const bData = await bRes.json().catch(() => ({}));
+                if (!bRes.ok || !bData.ok) throw new Error(bData.message || 'Could not pull from ZKTeco device via PC Bridge.');
+
+                const iRes = await fetch(btn.dataset.ingestUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                    body: JSON.stringify({ serial_number: bData.serial_number, punches: bData.punches || [] }),
+                });
+                const iData = await iRes.json().catch(() => ({}));
+                if (!iRes.ok || !iData.ok) throw new Error(iData.message || 'Failed to save punches to Hazri.');
+                showFeedback(id, iData.message, true);
+                return true;
+            } else {
+                const res = await fetch(btn.dataset.pullUrl, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.ok) throw new Error(data.message || 'Could not reach ZKTeco device.');
+                showFeedback(id, `${data.summary.received} punch(es) pulled · ${data.summary.attendance_created} created, ${data.summary.attendance_updated} updated.`, true);
+                return true;
+            }
+        } catch (err) {
+            showFeedback(id, err.message, false);
+            return false;
+        } finally {
+            btn.disabled = false;
+            btn.textContent = orig;
+        }
+    };
+
     document.querySelectorAll('[data-device-pull]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-            const id = btn.dataset.id;
-            const orig = btn.textContent;
-            btn.disabled = true;
-            btn.textContent = 'Pulling…';
-            try {
-                if (btn.dataset.mode === 'bridge') {
-                    const bRes = await fetch(`${BRIDGE_URL}/pull`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ ip: btn.dataset.ip, port: Number(btn.dataset.port), comm_key: Number(btn.dataset.commKey || 0) }),
-                    });
-                    const bData = await bRes.json().catch(() => ({}));
-                    if (!bRes.ok || !bData.ok) throw new Error(bData.message || 'Could not pull from ZKTeco device via PC Bridge.');
-
-                    const iRes = await fetch(btn.dataset.ingestUrl, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
-                        body: JSON.stringify({ serial_number: bData.serial_number, punches: bData.punches || [] }),
-                    });
-                    const iData = await iRes.json().catch(() => ({}));
-                    if (!iRes.ok || !iData.ok) throw new Error(iData.message || 'Failed to save punches to Hazri.');
-                    showFeedback(id, iData.message, true);
-                    window.setTimeout(() => window.location.reload(), 900);
-                } else {
-                    const res = await fetch(btn.dataset.pullUrl, {
-                        method: 'POST',
-                        headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
-                    });
-                    const data = await res.json().catch(() => ({}));
-                    if (!res.ok || !data.ok) throw new Error(data.message || 'Could not reach ZKTeco device.');
-                    showFeedback(id, `${data.summary.received} punch(es) pulled · ${data.summary.attendance_created} created, ${data.summary.attendance_updated} updated.`, true);
-                    window.setTimeout(() => window.location.reload(), 900);
-                }
-            } catch (err) {
-                showFeedback(id, err.message, false);
-            } finally {
-                btn.disabled = false;
-                btn.textContent = orig;
+            if (await pullSingleDevice(btn)) {
+                window.setTimeout(() => window.location.reload(), 900);
             }
         });
     });
+
+    const pullAllBtn = document.querySelector('[data-device-pull-all]');
+    if (pullAllBtn) {
+        pullAllBtn.addEventListener('click', async () => {
+            const buttons = Array.from(document.querySelectorAll('[data-device-pull]'));
+            if (!buttons.length) return;
+            const orig = pullAllBtn.textContent;
+            pullAllBtn.disabled = true;
+            let okCount = 0;
+            for (let i = 0; i < buttons.length; i++) {
+                pullAllBtn.textContent = `Pulling ${i + 1}/${buttons.length}…`;
+                if (await pullSingleDevice(buttons[i])) okCount++;
+            }
+            pullAllBtn.disabled = false;
+            pullAllBtn.textContent = orig;
+            if (okCount > 0) {
+                window.setTimeout(() => window.location.reload(), 1000);
+            }
+        });
+    }
 
     const devDialog = document.getElementById('device-drawer');
     const devForm = devDialog?.querySelector('[data-device-form]');

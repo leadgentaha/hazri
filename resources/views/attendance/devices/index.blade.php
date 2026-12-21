@@ -21,6 +21,11 @@
                     <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>
                     Windows auto-start (.bat)
                 </a>
+                @if ($canSync && $devices->isNotEmpty())
+                    <button type="button" data-device-pull-all class="btn btn-quiet">
+                        Pull all devices ({{ $devices->count() }})
+                    </button>
+                @endif
                 @if ($canManage)
                     <button type="button" data-device-new class="btn btn-primary">
                         <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
@@ -55,6 +60,11 @@
             <div class="rounded-xl border border-rule bg-white px-6 py-12 text-center">
                 <p class="font-semibold text-ink">No ZKTeco devices configured yet.</p>
                 <p class="mx-auto mt-1 max-w-md text-sm text-ink-soft">Add your terminal's IP address (e.g. 192.168.1.201) and port (4370) to start pulling attendance punches.</p>
+                @if ($canSync && $devices->isNotEmpty())
+                    <button type="button" data-device-pull-all class="btn btn-quiet">
+                        Pull all devices ({{ $devices->count() }})
+                    </button>
+                @endif
                 @if ($canManage)
                     <button type="button" data-device-new class="btn btn-primary mt-4">Add your first ZKTeco device</button>
                 @endif
@@ -126,7 +136,12 @@
                                     Test connection
                                 </button>
                             @endif
-                            @if ($canManage)
+                            @if ($canSync && $devices->isNotEmpty())
+                    <button type="button" data-device-pull-all class="btn btn-quiet">
+                        Pull all devices ({{ $devices->count() }})
+                    </button>
+                @endif
+                @if ($canManage)
                                 <button type="button" class="btn btn-quiet px-3 py-1.5 text-xs"
                                     data-device-edit
                                     data-action="{{ route('attendance.devices.update', $device) }}"
