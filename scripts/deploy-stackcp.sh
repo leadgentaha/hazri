@@ -31,6 +31,7 @@ echo "==> Running tests locally"
 php artisan test
 
 BUILD="$(mktemp -d)"
+chmod 755 "$BUILD"
 trap 'rm -rf "$BUILD"' EXIT
 echo "==> Building release $(git rev-parse --short HEAD) in $BUILD"
 git archive HEAD | tar -x -C "$BUILD"
@@ -53,7 +54,7 @@ rsync -az --delete \
     --exclude='/storage/framework/cache/' \
     --exclude='/database/*.sqlite' \
     "$BUILD"/ "$HOST:$REMOTE_DIR/"
-ssh "$HOST" "cd $REMOTE_DIR && mkdir -p storage/app/private storage/logs storage/framework/{sessions,cache/data,views} bootstrap/cache && chmod -R u+rwX,go-rwx storage bootstrap/cache"
+ssh "$HOST" "cd $REMOTE_DIR && chmod 755 . public && chmod 644 public/.htaccess && mkdir -p storage/app/private storage/logs storage/framework/{sessions,cache/data,views} bootstrap/cache && chmod -R u+rwX,go-rwx storage bootstrap/cache"
 
 if ! ssh "$HOST" "test -f $REMOTE_DIR/.env"; then
     echo "No .env on the server yet. Create ~/$REMOTE_DIR/.env from the template in deployment.md," >&2
