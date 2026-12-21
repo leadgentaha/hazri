@@ -114,12 +114,23 @@ if (bridgeStatusEl) {
     const BRIDGE_URL = 'http://127.0.0.1:4375';
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
+    const bridgePayloadWrap = document.querySelector('[data-bridge-devices]');
     const checkBridge = () => {
         fetch(`${BRIDGE_URL}/health`)
             .then((r) => (r.ok ? r.json() : Promise.reject()))
             .then(() => {
-                bridgeStatusEl.textContent = 'PC Bridge connected';
+                bridgeStatusEl.textContent = 'PC Bridge connected · Auto-sync 1h';
                 bridgeStatusEl.className = 'stamp stamp-done shrink-0';
+                if (bridgePayloadWrap) {
+                    const devices = JSON.parse(bridgePayloadWrap.dataset.bridgeDevices || '[]');
+                    if (devices.length) {
+                        fetch(`${BRIDGE_URL}/register`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ devices }),
+                        }).catch(() => {});
+                    }
+                }
             })
             .catch(() => {
                 bridgeStatusEl.textContent = 'PC Bridge not running';

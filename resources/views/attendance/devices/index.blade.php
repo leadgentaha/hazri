@@ -7,9 +7,19 @@
     @php
         $devField = fn (string $name) => \App\Support\FieldState::attributes($errors, $name, 'device');
         $devFailed = $errors->getBag('device')->any();
+        $bridgeSyncPayload = $canSync
+            ? $devices->where('is_active', true)->where('connection_mode', 'bridge')->map(fn ($d) => [
+                'id' => $d->id,
+                'ip' => $d->ip_address,
+                'port' => $d->port,
+                'comm_key' => (int) ($d->comm_key ?? 0),
+                'auto_ingest_url' => route('biometric.auto-ingest', $d),
+                'sync_token' => $d->sync_token,
+            ])->values()
+            : collect();
     @endphp
 
-    <div class="space-y-5">
+    <div class="space-y-5" @if ($bridgeSyncPayload->isNotEmpty()) data-bridge-devices='@json($bridgeSyncPayload)' @endif>
         <div class="flex flex-wrap items-end justify-between gap-3">
             @include('attendance.partials.tabs', ['current' => 'devices.index'])
             <div class="flex flex-wrap gap-2">

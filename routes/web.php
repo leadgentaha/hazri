@@ -32,6 +32,10 @@ Route::prefix('iclock')->group(function (): void {
     Route::post('/devicecmd', [ZktecoAdmsController::class, 'devicecmd'])->name('zkteco.adms.devicecmd');
 });
 
+Route::post('/biometric/devices/{device}/auto-ingest', [BiometricDeviceController::class, 'autoIngest'])
+    ->middleware('throttle:heavy')
+    ->name('biometric.auto-ingest');
+
 Route::get('/', function () {
     return auth()->check()
         ? redirect()->route('dashboard')

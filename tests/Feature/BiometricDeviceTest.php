@@ -506,4 +506,67 @@ class BiometricDeviceTest extends TestCase
 
         $this->assertSame('13:30:00', $record->fresh()->check_out);
     }
+
+    public function test_auto_ingest_endpoint_authenticates_with_device_sync_token(): void
+    {
+        $branch = Branch::query()->create(['code' => 'HO', 'name' => 'Headoffice', 'is_active' => true]);
+        $designation = Designation::query()->create(['name' => 'Staff', 'is_active' => true]);
+        $shift = Shift::query()->create([
+            'branch_id' => $branch->id,
+            'code' => 'HO',
+            'name' => 'Headoffice Shift',
+            'starts_at' => '09:00:00',
+            'ends_at' => '17:00:00',
+            'grace_period_minutes' => 15,
+            'scheduled_weekdays' => [1, 2, 3, 4, 5, 6, 7],
+            'is_active' => true,
+        ]);
+        $emp = Employee::query()->create([
+            'employee_code' => '1005',
+            'full_name' => 'Khawar Ali',
+            'joining_date' => '2026-12-01',
+            'employment_type' => 'Full-time',
+            'status' => 'active',
+            'branch_id' => $branch->id,
+            'designation_id' => $designation->id,
+        ]);
+        EmployeeShiftAssignment::query()->create([
+            'employee_id' => $emp->id,
+            'shift_id' => $shift->id,
+            'effective_from' => '2026-12-01',
+        ]);
+        AttendanceStatusOption::query()->create([
+            'branch_id' => $branch->id,
+            'code' => 'HO',
+            'label' => 'Present',
+            'is_active' => true,
+        ]);
+
+        $creator = User::factory()->create();
+        $device = BiometricDevice::query()->create([
+            'branch_id' => $branch->id,
+            'name' => 'ZKTeco k50',
+            'ip_address' => '192.168.1.201',
+            'port' => 4370,
+            'protocol' => 'tcp',
+            'connection_mode' => 'bridge',
+            'auto_create_attendance' => true,
+            'is_active' => true,
+            'created_by' => $creator->id,
+        ]);
+        $token = $device->ensureSyncToken();
+
+        $payload = [
+            'punches' => [
+                ['device_user_id' => '1005', 'punched_at' => '2026-12-21 09:05:00'],
+            ],
+        ];
+
+        $this->postJson(route('biometric.auto-ingest', $device), $payload)
+            ->assertForbidden();
+
+        $this->postJson(route('biometric.auto-ingest', $device), $payload, ['X-Hazri-Device-Token' => $token])
+            ->assertOk()
+            ->assertJsonPath('summary.attendance_created', 1);
+    }
 }

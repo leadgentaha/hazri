@@ -7,6 +7,7 @@ use App\Models\BiometricAttendanceLog;
 use App\Models\BiometricDevice;
 use App\Models\Branch;
 use App\Models\Shift;
+use App\Models\User;
 use App\Services\Biometric\BiometricSyncService;
 use App\Services\Biometric\ZKTecoClient;
 use App\Support\Toast;
@@ -50,6 +51,13 @@ class BiometricDeviceController extends Controller
 
         $logs = $logsQuery->paginate(25)->withQueryString();
 
+        $canSync = $request->user()->can('attendance.create');
+        if ($canSync) {
+            foreach ($devices as $dev) {
+                $dev->ensureSyncToken();
+            }
+        }
+
         return view('attendance.devices.index', [
             'devices' => $devices,
             'logs' => $logs,
@@ -58,7 +66,7 @@ class BiometricDeviceController extends Controller
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
             'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
             'canManage' => $request->user()->can('attendance.policy.manage'),
-            'canSync' => $request->user()->can('attendance.create'),
+            'canSync' => $canSync,
         ]);
     }
 
@@ -197,6 +205,36 @@ class BiometricDeviceController extends Controller
         ]);
     }
 
+    public function autoIngest(Request $request, BiometricDevice $device, BiometricSyncService $sync): JsonResponse
+    {
+        $token = (string) $request->header('X-Hazri-Device-Token', '');
+        abort_unless(
+            $device->is_active && $device->sync_token && $token !== '' && hash_equals($device->sync_token, $token),
+            403
+        );
+
+        $data = $request->validate([
+            'serial_number' => ['nullable', 'string', 'max:100'],
+            'punches' => ['required', 'array', 'max:10000'],
+            'punches.*.device_user_id' => ['required', 'string', 'max:64'],
+            'punches.*.punched_at' => ['required', 'date'],
+            'punches.*.punch_state' => ['nullable', 'integer', 'min:0', 'max:255'],
+            'punches.*.verify_mode' => ['nullable', 'integer', 'min:0', 'max:255'],
+        ]);
+
+        if (! empty($data['serial_number'])) {
+            $device->update(['serial_number' => $data['serial_number']]);
+        }
+
+        $actorId = $device->created_by ?: (User::query()->orderBy('id')->value('id') ?? 1);
+        $summary = $sync->ingest($device, $data['punches'], (int) $actorId, $request->ip());
+
+        return response()->json([
+            'ok' => true,
+            'summary' => $summary,
+        ]);
+    }
+
     public function bridgeScript(Request $request): Response
     {
         abort_unless($request->user()->can('attendance.view'), 403);
@@ -265,6 +303,13 @@ BAT;
 import http from 'node:http';
 import net from 'node:net';
 import dgram from 'node:dgram';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const CONFIG_DIR = path.join(os.homedir(), '.hazri');
+const CONFIG_FILE = path.join(CONFIG_DIR, 'sync-config.json');
+const SYNC_INTERVAL_MS = 60 * 60 * 1000; // Every 1 hour
 
 const PORT = 4375;
 const CMD = { CONNECT: 1000, EXIT: 1001, ENABLE: 1002, DISABLE: 1003, SERIAL: 11, ATTLOG_RRQ: 13, AUTH: 1102, PREPARE: 1500, DATA: 1501, FREE: 1502, ACK_OK: 2000, ACK_UNAUTH: 2005 };
@@ -420,6 +465,37 @@ async function queryTcp({ ip, port = 4370, comm_key = 0, mode = 'pull' }) {
     });
 }
 
+function loadSyncDevices() {
+    try {
+        return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+    } catch {
+        return [];
+    }
+}
+
+function saveSyncDevices(devices) {
+    fs.mkdirSync(CONFIG_DIR, { recursive: true });
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(devices, null, 2));
+}
+
+async function runAutoSync() {
+    const devices = loadSyncDevices();
+    for (const dev of devices) {
+        if (!dev.ip || !dev.auto_ingest_url || !dev.sync_token) continue;
+        try {
+            const out = await queryTcp({ ip: dev.ip, port: Number(dev.port || 4370), comm_key: Number(dev.comm_key || 0), mode: 'pull' });
+            await fetch(dev.auto_ingest_url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Hazri-Device-Token': dev.sync_token },
+                body: JSON.stringify({ serial_number: out.serial_number || null, punches: out.punches || [] }),
+            });
+            console.log(`[auto-sync] ${dev.ip}: ${(out.punches || []).length} punch(es) synced`);
+        } catch (err) {
+            console.error(`[auto-sync] ${dev.ip} error: ${err.message}`);
+        }
+    }
+}
+
 const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -427,7 +503,21 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     if (req.method === 'GET' && req.url === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ ok: true, service: 'hazri-zkteco-bridge' }));
+        return res.end(JSON.stringify({ ok: true, service: 'hazri-zkteco-bridge', auto_sync_hours: 1, registered_devices: loadSyncDevices().length }));
+    }
+    if (req.method === 'POST' && req.url === '/register') {
+        let body = '';
+        for await (const c of req) body += c;
+        try {
+            const data = JSON.parse(body || '{}');
+            const list = Array.isArray(data.devices) ? data.devices : [];
+            saveSyncDevices(list);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ ok: true, count: list.length }));
+        } catch (err) {
+            res.writeHead(422, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ ok: false, message: err.message }));
+        }
     }
     if (req.method === 'POST' && (req.url === '/test' || req.url === '/pull')) {
         let body = '';
@@ -448,7 +538,8 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
     console.log(`Hazri ZKTeco Ethernet Bridge listening on http://127.0.0.1:${PORT}`);
-    console.log('Keep this window open while pulling attendance from hr.tahafaisal.me');
+    console.log('Auto-syncing registered devices every 1 hour.');
+    setInterval(runAutoSync, SYNC_INTERVAL_MS);
 });
 JS;
     }

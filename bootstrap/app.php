@@ -31,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->validateCsrfTokens(except: [
             'iclock/*',
+            'biometric/devices/*/auto-ingest',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

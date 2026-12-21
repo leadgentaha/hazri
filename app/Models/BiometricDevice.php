@@ -16,6 +16,7 @@ class BiometricDevice extends Model
         'port',
         'protocol',
         'comm_key',
+        'sync_token',
         'connection_mode',
         'default_shift_id',
         'auto_create_attendance',
@@ -24,6 +25,11 @@ class BiometricDevice extends Model
         'last_sync_status',
         'last_sync_message',
         'created_by',
+    ];
+
+    protected $hidden = [
+        'comm_key',
+        'sync_token',
     ];
 
     protected function casts(): array
@@ -35,6 +41,15 @@ class BiometricDevice extends Model
             'is_active' => 'boolean',
             'last_synced_at' => 'datetime',
         ];
+    }
+
+    public function ensureSyncToken(): string
+    {
+        if (! $this->sync_token) {
+            $this->forceFill(['sync_token' => bin2hex(random_bytes(24))])->saveQuietly();
+        }
+
+        return (string) $this->sync_token;
     }
 
     public function branch(): BelongsTo
