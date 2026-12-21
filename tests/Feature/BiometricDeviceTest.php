@@ -430,4 +430,80 @@ class BiometricDeviceTest extends TestCase
         $this->assertSame(1, BiometricAttendanceLog::query()->count());
         $this->assertSame('2026-12-10', AttendanceRecord::query()->where('employee_id', $emp->id)->firstOrFail()->work_date->format('Y-m-d'));
     }
+
+    public function test_punches_before_half_shift_are_not_counted_as_checkout(): void
+    {
+        $branch = Branch::query()->create(['code' => 'HO', 'name' => 'Headoffice', 'is_active' => true]);
+        $designation = Designation::query()->create(['name' => 'Staff', 'is_active' => true]);
+        $shift = Shift::query()->create([
+            'branch_id' => $branch->id,
+            'code' => 'HO',
+            'name' => 'Headoffice Shift',
+            'starts_at' => '09:00:00',
+            'ends_at' => '17:00:00', // 8 hours -> half day = 4 hours
+            'grace_period_minutes' => 15,
+            'scheduled_weekdays' => [1, 2, 3, 4, 5, 6, 7],
+            'is_active' => true,
+        ]);
+        $emp = Employee::query()->create([
+            'employee_code' => '1005',
+            'full_name' => 'Khawar Ali',
+            'joining_date' => '2026-12-01',
+            'employment_type' => 'Full-time',
+            'status' => 'active',
+            'branch_id' => $branch->id,
+            'designation_id' => $designation->id,
+        ]);
+        EmployeeShiftAssignment::query()->create([
+            'employee_id' => $emp->id,
+            'shift_id' => $shift->id,
+            'effective_from' => '2026-12-01',
+        ]);
+        AttendanceStatusOption::query()->create([
+            'branch_id' => $branch->id,
+            'code' => 'HO',
+            'label' => 'Present',
+            'is_active' => true,
+        ]);
+
+        $operator = User::factory()->create();
+        $operator->assignRole('attendance-operator');
+        $operator->branches()->attach($branch);
+
+        $device = BiometricDevice::query()->create([
+            'branch_id' => $branch->id,
+            'name' => 'ZKTeco k50',
+            'ip_address' => '192.168.1.201',
+            'port' => 4370,
+            'protocol' => 'tcp',
+            'connection_mode' => 'bridge',
+            'auto_create_attendance' => true,
+            'is_active' => true,
+        ]);
+
+        // Punches at 09:00 and 10:49 (1h49m < 4h half-shift) -> check_out must stay null
+        $this->actingAs($operator)
+            ->postJson(route('attendance.devices.ingest', $device), [
+                'punches' => [
+                    ['device_user_id' => '1005', 'punched_at' => '2026-12-21 09:00:00'],
+                    ['device_user_id' => '1005', 'punched_at' => '2026-12-21 10:49:00'],
+                ],
+            ])
+            ->assertOk();
+
+        $record = AttendanceRecord::query()->where('employee_id', $emp->id)->firstOrFail();
+        $this->assertSame('09:00:00', $record->check_in);
+        $this->assertNull($record->check_out);
+
+        // Punch after half-shift (13:30 = 4h30m >= 4h) -> check_out is recorded
+        $this->actingAs($operator)
+            ->postJson(route('attendance.devices.ingest', $device), [
+                'punches' => [
+                    ['device_user_id' => '1005', 'punched_at' => '2026-12-21 13:30:00'],
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertSame('13:30:00', $record->fresh()->check_out);
+    }
 }

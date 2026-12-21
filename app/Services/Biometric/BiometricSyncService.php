@@ -9,11 +9,9 @@ use App\Models\AuditLog;
 use App\Models\BiometricAttendanceLog;
 use App\Models\BiometricDevice;
 use App\Models\Employee;
-use App\Models\EmployeeShiftAssignment;
 use App\Models\Shift;
 use App\Services\Payroll\AttendancePayrollCalculator;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class BiometricSyncService
@@ -185,23 +183,17 @@ class BiometricSyncService
                 continue;
             }
 
-            $firstPunch = $allDayLogs->first()->punched_at;
-            $lastPunch = $allDayLogs->count() > 1 && $allDayLogs->last()->punched_at->gt($firstPunch)
-                ? $allDayLogs->last()->punched_at
-                : null;
-
-            $assignment = EmployeeShiftAssignment::query()
-                ->where('employee_id', (int) $employeeId)
-                ->whereNull('cancelled_at')
-                ->whereDate('effective_from', '<=', $workDate)
-                ->where(fn (Builder $q) => $q->whereNull('effective_until')->orWhereDate('effective_until', '>=', $workDate))
-                ->with('shift')
-                ->first();
-
             $shift = $assignment?->shift ?? $fallbackShift;
             if (! $shift || ! $shift->is_active) {
                 continue;
             }
+
+            $firstPunch = $allDayLogs->first()->punched_at;
+            $halfTime = $this->shiftHalfTime($workDate, $shift->starts_at, $shift->ends_at);
+            $lastRawPunch = $allDayLogs->count() > 1 ? $allDayLogs->last()->punched_at : null;
+            $lastPunch = $lastRawPunch && $lastRawPunch->gt($firstPunch) && (! $halfTime || $lastRawPunch->gte($halfTime))
+                ? $lastRawPunch
+                : null;
 
             $checkIn = $firstPunch->format('H:i:s');
             $checkOut = $lastPunch?->format('H:i:s');
@@ -324,5 +316,20 @@ class BiometricSyncService
         }
 
         return intdiv($endSec - $outSec + 59, 60);
+    }
+
+    private function shiftHalfTime(string $workDate, ?string $shiftStart, ?string $shiftEnd): ?CarbonImmutable
+    {
+        if (! $shiftStart || ! $shiftEnd) {
+            return null;
+        }
+
+        $start = CarbonImmutable::parse($workDate.' '.$shiftStart);
+        $end = CarbonImmutable::parse($workDate.' '.$shiftEnd);
+        if ($end->lte($start)) {
+            $end = $end->addDay();
+        }
+
+        return $start->addSeconds(intdiv($end->getTimestamp() - $start->getTimestamp(), 2));
     }
 }
