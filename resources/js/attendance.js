@@ -217,6 +217,8 @@ if (bridgeStatusEl) {
                 if (methodInput) methodInput.value = 'POST';
                 if (heading) heading.textContent = 'Add ZKTeco device';
                 devForm.querySelector('[name="name"]').value = '';
+                const serialEl = devForm.querySelector('[name="serial_number"]');
+                if (serialEl) serialEl.value = '';
                 devForm.querySelector('[name="ip_address"]').value = '192.168.1.201';
                 devForm.querySelector('[name="port"]').value = '4370';
                 devForm.querySelector('[name="protocol"]').value = 'tcp';
@@ -236,6 +238,8 @@ if (bridgeStatusEl) {
                 if (heading) heading.textContent = `Edit ${btn.dataset.name}`;
                 devForm.querySelector('[name="branch_id"]').value = btn.dataset.branch || '';
                 devForm.querySelector('[name="name"]').value = btn.dataset.name || '';
+                const serialEl = devForm.querySelector('[name="serial_number"]');
+                if (serialEl) serialEl.value = btn.dataset.serial || '';
                 devForm.querySelector('[name="ip_address"]').value = btn.dataset.ip || '';
                 devForm.querySelector('[name="port"]').value = btn.dataset.port || '4370';
                 devForm.querySelector('[name="protocol"]').value = btn.dataset.protocol || 'tcp';

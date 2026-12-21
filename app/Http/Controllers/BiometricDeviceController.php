@@ -467,6 +467,7 @@ JS;
         return $request->validateWithBag('device', [
             'branch_id' => ['required', 'integer', Rule::in($branchIds)],
             'name' => ['required', 'string', 'max:255'],
+            'serial_number' => ['nullable', 'string', 'max:100'],
             'ip_address' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9.\-:]+$/'],
             'port' => ['required', 'integer', 'min:1', 'max:65535'],
             'protocol' => ['required', Rule::in(['tcp', 'udp'])],

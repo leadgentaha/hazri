@@ -30,18 +30,22 @@
             </div>
         </div>
 
-        {{-- PC Ethernet Bridge status & guide for hr.tahafaisal.me --}}
-        <section class="rounded-xl border border-rule bg-white p-4 sm:p-5">
+        {{-- Cloud Push (No Bridge Needed) + PC Ethernet Bridge --}}
+        <section class="rounded-xl border border-rule bg-white p-4 sm:p-5 space-y-3">
+            <div class="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-950">
+                <p class="font-semibold">Bridge-free Cloud Push (Recommended — works 24/7 even when PCs are off)</p>
+                <p class="mt-1">On your ZKTeco device menu go to <strong>Comm. → Cloud Server Setting (ADMS)</strong>: set <strong>Server Mode = ADMS</strong>, <strong>Enable Domain Name = ON</strong>, <strong>Server Address = <code class="font-mono">hr.tahafaisal.me</code></strong>, <strong>Port = <code class="font-mono">443</code></strong>, and enter the device's <strong>Serial Number</strong> below. Punches will push automatically in real time with no PC bridge needed.</p>
+            </div>
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 class="text-sm font-bold text-ink">PC Ethernet Bridge (for hr.tahafaisal.me)</h2>
+                    <h2 class="text-sm font-bold text-ink">PC Ethernet Bridge (optional local pull)</h2>
                     <p class="mt-0.5 text-xs text-ink-soft">
-                        When your ZKTeco device is plugged into your PC via Ethernet, run <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.72rem]">node hazri-zkteco-bridge.mjs</code> on that PC, then click <strong>Pull attendance</strong> below.
+                        If your device does not support ADMS or port forwarding, run <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.72rem]">node hazri-zkteco-bridge.mjs</code> on the Ethernet PC, then click <strong>Pull attendance</strong>.
                     </p>
                 </div>
                 <span data-bridge-status class="stamp stamp-neutral shrink-0">Checking PC bridge…</span>
             </div>
-            <p class="mt-2 text-xs text-ink-soft">
+            <p class="text-xs text-ink-soft">
                 Device User PINs on the ZKTeco terminal are matched automatically to employee codes (e.g. PIN <code class="font-mono">11</code> matches <code class="font-mono">LHR-011</code> or <code class="font-mono">11</code>). Synced check-in and check-out times are recorded directly without requiring manual approval.
             </p>
         </section>
@@ -128,6 +132,7 @@
                                     data-action="{{ route('attendance.devices.update', $device) }}"
                                     data-branch="{{ $device->branch_id }}"
                                     data-name="{{ $device->name }}"
+                                    data-serial="{{ $device->serial_number ?? '' }}"
                                     data-ip="{{ $device->ip_address }}"
                                     data-port="{{ $device->port }}"
                                     data-protocol="{{ $device->protocol }}"
@@ -243,6 +248,11 @@
                         <label for="dev-name" class="text-sm font-medium">Device name</label>
                         <input id="dev-name" name="name" value="{{ old('name') }}" required maxlength="255" placeholder="e.g. Main Gate ZKTeco K40" {!! $devField('name') !!} class="mt-1 w-full text-sm">
                         <x-field-error name="name" bag="device" />
+                    </div>
+                    <div>
+                        <label for="dev-serial" class="text-sm font-medium">Serial number <span class="font-normal text-ink-soft">(required for ADMS Cloud Push)</span></label>
+                        <input id="dev-serial" name="serial_number" value="{{ old('serial_number') }}" maxlength="100" placeholder="e.g. CQZ7214560123" {!! $devField('serial_number') !!} class="mt-1 w-full font-mono text-sm">
+                        <x-field-error name="serial_number" bag="device" />
                     </div>
                     <div class="grid grid-cols-3 gap-3">
                         <div class="col-span-2">

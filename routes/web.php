@@ -23,7 +23,14 @@ use App\Http\Controllers\OrganizationController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\PeopleOperationsController;
 use App\Http\Controllers\ShiftController;
+use App\Http\Controllers\ZktecoAdmsController;
 use Illuminate\Support\Facades\Route;
+
+Route::prefix('iclock')->group(function (): void {
+    Route::match(['get', 'post'], '/cdata', [ZktecoAdmsController::class, 'cdata'])->name('zkteco.adms.cdata');
+    Route::get('/getrequest', [ZktecoAdmsController::class, 'getrequest'])->name('zkteco.adms.getrequest');
+    Route::post('/devicecmd', [ZktecoAdmsController::class, 'devicecmd'])->name('zkteco.adms.devicecmd');
+});
 
 Route::get('/', function () {
     return auth()->check()
