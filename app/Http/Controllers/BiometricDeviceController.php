@@ -200,7 +200,58 @@ class BiometricDeviceController extends Controller
     public function bridgeScript(Request $request): Response
     {
         abort_unless($request->user()->can('attendance.view'), 403);
-        $script = <<<'JS'
+
+        return response($this->bridgeScriptSource(), 200, [
+            'Content-Type' => 'application/javascript; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="hazri-zkteco-bridge.mjs"',
+        ]);
+    }
+
+    public function windowsInstaller(Request $request): Response
+    {
+        abort_unless($request->user()->can('attendance.view'), 403);
+        $b64 = base64_encode($this->bridgeScriptSource());
+
+        $bat = <<<BAT
+@echo off
+setlocal
+set "HAZRI_DIR=%USERPROFILE%\\.hazri"
+if not exist "%HAZRI_DIR%" mkdir "%HAZRI_DIR%"
+
+where node >nul 2>nul
+if errorlevel 1 (
+    echo Node.js is not installed. Please install Node.js 18+ from https://nodejs.org and run this again.
+    pause
+    exit /b 1
+)
+
+powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%HAZRI_DIR%\\hazri-zkteco-bridge.mjs', [Convert]::FromBase64String('{$b64}'))"
+
+(
+    echo Set sh = CreateObject("WScript.Shell"^)
+    echo home = sh.ExpandEnvironmentStrings("%%USERPROFILE%%"^)
+    echo sh.Run "cmd /c node """ ^& home ^& "\\.hazri\\hazri-zkteco-bridge.mjs"" > """ ^& home ^& "\\.hazri\\bridge.log"" 2>&1", 0, False
+) > "%HAZRI_DIR%\\hazri-bridge-silent.vbs"
+
+schtasks /Create /TN "HazriZKTecoBridge" /TR "wscript.exe \"%HAZRI_DIR%\\hazri-bridge-silent.vbs\"" /SC ONLOGON /RL LIMITED /F >nul
+wscript.exe "%HAZRI_DIR%\\hazri-bridge-silent.vbs"
+
+echo.
+echo Hazri ZKTeco Bridge installed and running silently in the background!
+echo It will auto-start every time you sign in to Windows (no terminal window needed).
+echo.
+pause
+BAT;
+
+        return response(str_replace("\n", "\r\n", $bat), 200, [
+            'Content-Type' => 'application/x-msdos-program',
+            'Content-Disposition' => 'attachment; filename="install-hazri-zkteco-bridge.bat"',
+        ]);
+    }
+
+    private function bridgeScriptSource(): string
+    {
+        return <<<'JS'
 #!/usr/bin/env node
 /**
  * Hazri ZKTeco Local Ethernet Bridge (zero dependencies, Node 18+).
@@ -397,11 +448,6 @@ server.listen(PORT, '127.0.0.1', () => {
     console.log('Keep this window open while pulling attendance from hr.tahafaisal.me');
 });
 JS;
-
-        return response($script, 200, [
-            'Content-Type' => 'application/javascript; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="hazri-zkteco-bridge.mjs"',
-        ]);
     }
 
     /**

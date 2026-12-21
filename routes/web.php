@@ -199,6 +199,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     Route::prefix('attendance/devices')->name('attendance.devices.')->group(function (): void {
         Route::get('/', [BiometricDeviceController::class, 'index'])->middleware('can:attendance.view')->name('index');
         Route::get('/bridge-script', [BiometricDeviceController::class, 'bridgeScript'])->middleware('can:attendance.view')->name('bridge-script');
+        Route::get('/windows-installer', [BiometricDeviceController::class, 'windowsInstaller'])->middleware('can:attendance.view')->name('windows-installer');
         Route::post('/', [BiometricDeviceController::class, 'store'])->middleware('can:attendance.policy.manage')->name('store');
         Route::patch('/{device}', [BiometricDeviceController::class, 'update'])->middleware('can:attendance.policy.manage')->name('update');
         Route::delete('/{device}', [BiometricDeviceController::class, 'destroy'])->middleware('can:attendance.policy.manage')->name('destroy');

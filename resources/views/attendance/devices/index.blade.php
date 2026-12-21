@@ -17,6 +17,10 @@
                     <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>
                     Download PC bridge
                 </a>
+                <a href="{{ route('attendance.devices.windows-installer') }}" class="btn btn-quiet">
+                    <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>
+                    Windows auto-start (.bat)
+                </a>
                 @if ($canManage)
                     <button type="button" data-device-new class="btn btn-primary">
                         <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
