@@ -436,6 +436,29 @@
                         </div>
                     @endif
 
+                    @can('employees.salary.manage')
+                        <div class="border-t border-rule pt-4">
+                            <p class="text-xs font-semibold uppercase tracking-wider text-ink-soft">Initial salary <span class="font-normal normal-case">(optional)</span></p>
+                            <div class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                <div class="sm:col-span-1">
+                                    <label for="drawer-basic-salary" class="font-medium text-ink">Basic salary</label>
+                                    <input id="drawer-basic-salary" name="basic_salary" type="number" step="0.01" min="0" value="{{ old('basic_salary') }}" placeholder="85000" {!! $field('basic_salary') !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                                    <x-field-error name="basic_salary" />
+                                </div>
+                                <div>
+                                    <label for="drawer-currency-code" class="font-medium text-ink">Currency</label>
+                                    <input id="drawer-currency-code" name="currency_code" type="text" maxlength="3" value="{{ old('currency_code', 'PKR') }}" {!! $field('currency_code') !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm uppercase">
+                                    <x-field-error name="currency_code" />
+                                </div>
+                                <div>
+                                    <label for="drawer-salary-effective-from" class="font-medium text-ink">Effective from</label>
+                                    <input id="drawer-salary-effective-from" name="salary_effective_from" type="date" value="{{ old('salary_effective_from') }}" {!! $field('salary_effective_from') !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                                    <x-field-error name="salary_effective_from" />
+                                </div>
+                            </div>
+                        </div>
+                    @endcan
+
                     @if ($canManageLinkedAccount)
                         <div class="border-t border-rule pt-4">
                             <label for="drawer-user" class="font-medium text-ink">Linked sign-in account <span class="font-normal text-ink-soft">(optional)</span></label>

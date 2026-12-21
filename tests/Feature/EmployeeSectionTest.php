@@ -257,4 +257,66 @@ class EmployeeSectionTest extends TestCase
         $this->assertDatabaseMissing('employees', ['id' => $employee->id]);
         $this->assertDatabaseHas('audit_logs', ['event' => 'employee.deleted', 'subject_id' => $employee->id]);
     }
+
+    public function test_employee_registration_can_set_initial_salary_when_authorized(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('hr-admin');
+
+        $branch = Branch::query()->create(['code' => 'KHI', 'name' => 'Karachi', 'is_active' => true]);
+        $designation = Designation::query()->create(['name' => 'Developer', 'is_active' => true]);
+
+        $this->actingAs($admin)->get(route('employees.create'))
+            ->assertOk()
+            ->assertSee('name="basic_salary"', false);
+
+        $this->actingAs($admin)
+            ->post(route('employees.store'), [
+                'employee_code' => 'KHI-100',
+                'full_name' => 'Sana Tariq',
+                'joining_date' => '2026-01-15',
+                'employment_type' => 'Full-time',
+                'branch_id' => $branch->id,
+                'designation_id' => $designation->id,
+                'basic_salary' => '95000.00',
+                'currency_code' => 'pkr',
+                'salary_effective_from' => '2026-02-01',
+            ])
+            ->assertRedirect();
+
+        $employee = Employee::query()->where('employee_code', 'KHI-100')->firstOrFail();
+        $comp = EmployeeCompensationRecord::query()->where('employee_id', $employee->id)->firstOrFail();
+        $this->assertSame('PKR', $comp->currency_code);
+        $this->assertSame('95000.00', number_format((float) $comp->basic_salary, 2, '.', ''));
+        $this->assertSame('2026-02-01', $comp->effective_from->format('Y-m-d'));
+        $this->assertDatabaseHas('audit_logs', [
+            'event' => 'employee.compensation_created',
+            'subject_id' => $employee->id,
+        ]);
+    }
+
+    public function test_employee_registration_ignores_initial_salary_without_salary_permission(): void
+    {
+        $branch = Branch::query()->create(['code' => 'ISB', 'name' => 'Islamabad', 'is_active' => true]);
+        $designation = Designation::query()->create(['name' => 'Coordinator', 'is_active' => true]);
+
+        $clerk = User::factory()->create();
+        $clerk->branches()->attach($branch);
+        $clerk->givePermissionTo(['employees.view', 'employees.create']);
+
+        $this->actingAs($clerk)
+            ->post(route('employees.store'), [
+                'employee_code' => 'ISB-200',
+                'full_name' => 'Bilal Raza',
+                'joining_date' => '2026-01-15',
+                'employment_type' => 'Full-time',
+                'branch_id' => $branch->id,
+                'designation_id' => $designation->id,
+                'basic_salary' => '80000',
+            ])
+            ->assertRedirect();
+
+        $employee = Employee::query()->where('employee_code', 'ISB-200')->firstOrFail();
+        $this->assertDatabaseMissing('employee_compensation_records', ['employee_id' => $employee->id]);
+    }
 }

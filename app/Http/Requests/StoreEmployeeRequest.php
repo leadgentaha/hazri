@@ -75,7 +75,15 @@ class StoreEmployeeRequest extends FormRequest
             $rules['user_id'] = ['nullable', 'integer', Rule::exists('users', 'id'), $userRule];
         }
 
-        return $rules + [
+        $salaryRules = $this->isMethod('POST') && $this->user()?->can('employees.salary.manage')
+            ? [
+                'basic_salary' => ['nullable', 'numeric', 'min:0', 'max:99999999.99'],
+                'currency_code' => ['nullable', 'string', 'size:3', 'alpha'],
+                'salary_effective_from' => ['nullable', 'date'],
+            ]
+            : [];
+
+        return $rules + $salaryRules + [
             'reporting_manager_id' => [
                 'nullable', 'integer',
                 Rule::exists('employees', 'id')

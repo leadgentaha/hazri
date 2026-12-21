@@ -10,6 +10,7 @@ use App\Models\Branch;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Employee;
+use App\Models\EmployeeCompensationRecord;
 use App\Models\EmployeeEmploymentEvent;
 use App\Models\EmployeeShiftAssignment;
 use App\Models\PayrollItem;
@@ -247,11 +248,20 @@ class EmployeeController extends Controller
     public function store(StoreEmployeeRequest $request): RedirectResponse
     {
         $data = $request->validated();
+        $basicSalary = $data['basic_salary'] ?? null;
+        $currencyCode = $data['currency_code'] ?? null;
+        $salaryEffectiveFrom = $data['salary_effective_from'] ?? null;
+        unset($data['basic_salary'], $data['currency_code'], $data['salary_effective_from']);
+
+        if ($basicSalary !== null && $basicSalary !== '') {
+            abort_unless($request->user()->can('employees.salary.manage'), 403);
+        }
+
         $this->authorizeBranch($request->user(), (int) $data['branch_id']);
         $this->validateManager($data['reporting_manager_id'] ?? null, (int) $data['branch_id'], null);
         $this->validateLinkedAccount($data['user_id'] ?? null);
 
-        $employee = DB::transaction(function () use ($data, $request): Employee {
+        $employee = DB::transaction(function () use ($data, $request, $basicSalary, $currencyCode, $salaryEffectiveFrom): Employee {
             $employee = Employee::query()->create([
                 ...$data,
                 'status' => 'active',
@@ -265,6 +275,24 @@ class EmployeeController extends Controller
             $this->recordAudit($request, 'employee.created', $employee, [
                 'fields' => array_keys($data),
             ]);
+
+            if ($basicSalary !== null && $basicSalary !== '') {
+                $effectiveFrom = $salaryEffectiveFrom ?: $employee->joining_date->toDateString();
+                $currency = strtoupper($currencyCode ?: 'PKR');
+                EmployeeCompensationRecord::query()->create([
+                    'employee_id' => $employee->id,
+                    'basic_salary' => $basicSalary,
+                    'currency_code' => $currency,
+                    'allowances' => [],
+                    'effective_from' => $effectiveFrom,
+                    'created_by' => $request->user()->id,
+                ]);
+                $this->recordAudit($request, 'employee.compensation_created', $employee, [
+                    'currency_code' => $currency,
+                    'effective_from' => $effectiveFrom,
+                    'source' => 'registration',
+                ]);
+            }
 
             return $employee;
         });

@@ -167,6 +167,33 @@
             </div>
         </section>
 
+        @if (! $isEditing)
+            @can('employees.salary.manage')
+                <section class="rounded-xl border border-rule bg-white p-5">
+                    <h2 class="text-base font-semibold text-ink">Initial compensation</h2>
+                    <p class="mt-0.5 text-xs text-ink-soft">Optional. Set the employee's starting basic salary now, or add compensation records later from their profile.</p>
+                    <div class="mt-4 grid gap-4 md:grid-cols-3">
+                        <div>
+                            <label for="basic_salary" class="block text-sm font-medium text-ink">Basic salary</label>
+                            <input id="basic_salary" name="basic_salary" type="number" step="0.01" min="0" value="{{ old('basic_salary') }}" placeholder="e.g. 85000" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                            @error('basic_salary') <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label for="currency_code" class="block text-sm font-medium text-ink">Currency</label>
+                            <input id="currency_code" name="currency_code" type="text" maxlength="3" value="{{ old('currency_code', 'PKR') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm uppercase">
+                            @error('currency_code') <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label for="salary_effective_from" class="block text-sm font-medium text-ink">Effective from</label>
+                            <input id="salary_effective_from" name="salary_effective_from" type="date" value="{{ old('salary_effective_from') }}" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
+                            <p class="mt-1 text-xs text-ink-soft">Defaults to joining date if left blank.</p>
+                            @error('salary_effective_from') <p class="mt-1 text-xs text-danger">{{ $message }}</p> @enderror
+                        </div>
+                    </div>
+                </section>
+            @endcan
+        @endif
+
         <div class="flex flex-wrap gap-2">
             <button type="submit" class="btn btn-primary">
                 {{ $isEditing ? 'Save employee' : 'Create employee' }}
