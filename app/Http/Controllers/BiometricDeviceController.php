@@ -31,16 +31,30 @@ class BiometricDeviceController extends Controller
             ->orderBy('name')
             ->get();
 
-        $logs = BiometricAttendanceLog::query()
+        $logFilters = $request->validate([
+            'log_date' => ['nullable', 'date_format:Y-m-d'],
+            'log_sort' => ['nullable', Rule::in(['punched_desc', 'punched_asc', 'employee'])],
+        ]);
+        $logSort = $logFilters['log_sort'] ?? 'punched_desc';
+
+        $logsQuery = BiometricAttendanceLog::query()
             ->whereHas('device', fn ($q) => $q->whereIn('branch_id', $branchIds))
-            ->with(['device:id,name,branch_id', 'employee:id,employee_code,full_name', 'attendanceRecord:id,work_date,workflow_state'])
-            ->orderByDesc('punched_at')
-            ->paginate(25)
-            ->withQueryString();
+            ->when($logFilters['log_date'] ?? null, fn ($q, string $date) => $q->whereDate('punched_at', $date))
+            ->with(['device:id,name,branch_id', 'employee:id,employee_code,full_name', 'attendanceRecord:id,work_date,workflow_state']);
+
+        $logsQuery = match ($logSort) {
+            'punched_asc' => $logsQuery->orderBy('punched_at'),
+            'employee' => $logsQuery->orderBy('device_user_id')->orderByDesc('punched_at'),
+            default => $logsQuery->orderByDesc('punched_at'),
+        };
+
+        $logs = $logsQuery->paginate(25)->withQueryString();
 
         return view('attendance.devices.index', [
             'devices' => $devices,
             'logs' => $logs,
+            'logFilters' => $logFilters,
+            'logSort' => $logSort,
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
             'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
             'canManage' => $request->user()->can('attendance.policy.manage'),

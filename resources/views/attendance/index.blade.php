@@ -124,6 +124,11 @@
                 <label for="att-sort" class="sr-only">Sort</label>
                 <select id="att-sort" name="sort" class="rounded-lg border-slate-300 text-sm">
                     <option value="shift" @selected($sort === 'shift')>By shift</option>
+                    <option value="check_in_asc" @selected($sort === 'check_in_asc')>Check-in: Earliest first</option>
+                    <option value="check_in_desc" @selected($sort === 'check_in_desc')>Check-in: Latest first</option>
+                    <option value="check_out_asc" @selected($sort === 'check_out_asc')>Check-out: Earliest first</option>
+                    <option value="check_out_desc" @selected($sort === 'check_out_desc')>Check-out: Latest first</option>
+                    <option value="recent" @selected($sort === 'recent')>Recently updated</option>
                     <option value="name" @selected($sort === 'name')>Employee A–Z</option>
                     <option value="code" @selected($sort === 'code')>Employee code</option>
                     <option value="status" @selected($sort === 'status')>Status</option>

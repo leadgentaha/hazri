@@ -33,7 +33,7 @@ class AttendanceController extends Controller
 {
     public const WORKFLOW_STATES = ['entered', 'submitted', 'reviewed', 'returned'];
 
-    private const SORTS = ['shift', 'name', 'code', 'status', 'workflow'];
+    private const SORTS = ['shift', 'name', 'code', 'status', 'workflow', 'check_in_asc', 'check_in_desc', 'check_out_asc', 'check_out_desc', 'recent'];
 
     public function index(Request $request): View
     {
@@ -907,6 +907,11 @@ class AttendanceController extends Controller
             'code' => $query->orderBy(Employee::select('employee_code')->whereColumn('employees.id', 'attendance_records.employee_id')),
             'status' => $query->orderBy(AttendanceStatusOption::select('label')->whereColumn('attendance_status_options.id', 'attendance_records.status_option_id')),
             'workflow' => $query->orderBy('workflow_state')->orderBy('employee_id'),
+            'check_in_asc' => $query->orderByRaw('CASE WHEN check_in IS NULL THEN 1 ELSE 0 END, check_in ASC')->orderBy('employee_id'),
+            'check_in_desc' => $query->orderByRaw('CASE WHEN check_in IS NULL THEN 1 ELSE 0 END, check_in DESC')->orderBy('employee_id'),
+            'check_out_asc' => $query->orderByRaw('CASE WHEN check_out IS NULL THEN 1 ELSE 0 END, check_out ASC')->orderBy('employee_id'),
+            'check_out_desc' => $query->orderByRaw('CASE WHEN check_out IS NULL THEN 1 ELSE 0 END, check_out DESC')->orderBy('employee_id'),
+            'recent' => $query->orderByDesc('updated_at')->orderByDesc('id'),
             default => $query->orderBy('shift_id')->orderBy('employee_id'),
         };
     }

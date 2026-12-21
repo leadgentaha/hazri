@@ -38,7 +38,7 @@
                 <span data-bridge-status class="stamp stamp-neutral shrink-0">Checking PC bridge…</span>
             </div>
             <p class="mt-2 text-xs text-ink-soft">
-                Device User PINs on the ZKTeco terminal are matched automatically to employee codes (e.g. PIN <code class="font-mono">11</code> matches <code class="font-mono">LHR-011</code> or <code class="font-mono">11</code>).
+                Device User PINs on the ZKTeco terminal are matched automatically to employee codes (e.g. PIN <code class="font-mono">11</code> matches <code class="font-mono">LHR-011</code> or <code class="font-mono">11</code>). Synced check-in and check-out times are recorded directly without requiring manual approval.
             </p>
         </section>
 
@@ -149,8 +149,20 @@
 
         {{-- Recent raw punches --}}
         <section class="overflow-hidden rounded-xl border border-rule bg-white">
-            <header class="border-b border-rule px-5 py-3.5">
+            <header class="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-5 py-3.5">
                 <h2 class="font-semibold">Synced device punches ({{ number_format($logs->total()) }})</h2>
+                <form method="GET" action="{{ route('attendance.devices.index') }}" class="flex flex-wrap items-center gap-2">
+                    <input type="date" name="log_date" value="{{ $logFilters['log_date'] ?? '' }}" aria-label="Filter punches by date" class="rounded-lg border-slate-300 text-xs">
+                    <select name="log_sort" aria-label="Sort punches" class="rounded-lg border-slate-300 text-xs" onchange="this.form.submit()">
+                        <option value="punched_desc" @selected(($logSort ?? 'punched_desc') === 'punched_desc')>Newest first (date &amp; time)</option>
+                        <option value="punched_asc" @selected(($logSort ?? 'punched_desc') === 'punched_asc')>Oldest first (date &amp; time)</option>
+                        <option value="employee" @selected(($logSort ?? 'punched_desc') === 'employee')>By Device PIN</option>
+                    </select>
+                    <button type="submit" class="btn btn-quiet px-2.5 py-1 text-xs">Filter</button>
+                    @if (! empty($logFilters['log_date']))
+                        <a href="{{ route('attendance.devices.index', ['log_sort' => $logSort ?? 'punched_desc']) }}" class="text-xs font-medium text-hazri-800 underline">Clear</a>
+                    @endif
+                </form>
             </header>
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm">

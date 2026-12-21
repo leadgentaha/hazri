@@ -155,9 +155,20 @@ class BiometricSyncService
 
         foreach ($grouped as $key => $dayLogs) {
             [$employeeId, $workDate] = explode('|', $key);
-            $sorted = $dayLogs->sortBy('punched_at')->values();
-            $firstPunch = $sorted->first()->punched_at;
-            $lastPunch = $sorted->count() > 1 ? $sorted->last()->punched_at : null;
+            $allDayLogs = BiometricAttendanceLog::query()
+                ->where('employee_id', (int) $employeeId)
+                ->whereDate('punched_at', $workDate)
+                ->orderBy('punched_at')
+                ->get();
+
+            if ($allDayLogs->isEmpty()) {
+                continue;
+            }
+
+            $firstPunch = $allDayLogs->first()->punched_at;
+            $lastPunch = $allDayLogs->count() > 1 && $allDayLogs->last()->punched_at->gt($firstPunch)
+                ? $allDayLogs->last()->punched_at
+                : null;
 
             $assignment = EmployeeShiftAssignment::query()
                 ->where('employee_id', (int) $employeeId)
@@ -179,7 +190,7 @@ class BiometricSyncService
                 && $this->calculator->minutesLate($checkIn, $shift->starts_at, (int) $shift->grace_period_minutes) > 0;
             $statusOption = $isLate ? $lateOption : $presentOption;
 
-            DB::transaction(function () use ($device, $employeeId, $shift, $workDate, $checkIn, $checkOut, $statusOption, $sorted, $actorId, &$created, &$updated): void {
+            DB::transaction(function () use ($device, $employeeId, $shift, $workDate, $checkIn, $checkOut, $statusOption, $allDayLogs, $actorId, &$created, &$updated): void {
                 $record = AttendanceRecord::query()
                     ->where('employee_id', (int) $employeeId)
                     ->where('shift_id', $shift->id)
@@ -196,8 +207,10 @@ class BiometricSyncService
                         'check_in' => $checkIn,
                         'check_out' => $checkOut,
                         'note' => 'Synced from ZKTeco: '.$device->name,
-                        'workflow_state' => 'entered',
+                        'workflow_state' => 'reviewed',
                         'entered_by' => $actorId,
+                        'reviewed_by' => $actorId,
+                        'reviewed_at' => now(),
                     ]);
                     AttendanceRecordVersion::query()->create([
                         'attendance_record_id' => $record->id,
@@ -211,19 +224,34 @@ class BiometricSyncService
                             'check_in' => $record->check_in,
                             'check_out' => $record->check_out,
                             'note' => $record->note,
-                            'workflow_state' => 'entered',
+                            'workflow_state' => 'reviewed',
                         ],
                         'actor_id' => $actorId,
                         'created_at' => now(),
                     ]);
                     $created++;
-                } elseif (in_array($record->workflow_state, ['entered', 'returned'], true) && $checkOut && ! $record->check_out) {
-                    $record->update(['check_out' => $checkOut]);
-                    $updated++;
+                } else {
+                    $updates = [];
+                    if (! $record->check_in || $checkIn < $record->check_in) {
+                        $updates['check_in'] = $checkIn;
+                        $updates['status_option_id'] = $statusOption->id;
+                    }
+                    if ($checkOut && (! $record->check_out || $checkOut > $record->check_out)) {
+                        $updates['check_out'] = $checkOut;
+                    }
+                    if ($record->workflow_state === 'entered') {
+                        $updates['workflow_state'] = 'reviewed';
+                        $updates['reviewed_by'] = $actorId;
+                        $updates['reviewed_at'] = now();
+                    }
+                    if ($updates !== []) {
+                        $record->update($updates);
+                        $updated++;
+                    }
                 }
 
                 BiometricAttendanceLog::query()
-                    ->whereIn('id', $sorted->pluck('id'))
+                    ->whereIn('id', $allDayLogs->pluck('id'))
                     ->whereNull('attendance_record_id')
                     ->update(['attendance_record_id' => $record->id]);
             });
