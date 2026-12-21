@@ -254,6 +254,7 @@
                             <th class="px-4 py-2.5">Branch / Shift</th>
                             <th class="px-4 py-2.5">Status</th>
                             <th class="px-4 py-2.5">Times</th>
+                            <th class="px-4 py-2.5">Worked</th>
                             <th class="px-4 py-2.5">Workflow</th>
                             <th class="px-4 py-2.5 text-right"><span class="sr-only">Actions</span></th>
                         </tr>
@@ -267,6 +268,7 @@
                                 <td class="px-4 py-3 text-ink-soft">{{ $record->employee->branch->name }} · {{ $record->shift->name }}</td>
                                 <td class="px-4 py-3">{{ $record->statusOption->label }}</td>
                                 <td class="whitespace-nowrap px-4 py-3 tabular text-ink-soft">{{ $record->check_in ? substr($record->check_in, 0, 5) : '—' }} / {{ $record->check_out ? substr($record->check_out, 0, 5) : '—' }}</td>
+                                <td class="whitespace-nowrap px-4 py-3 tabular font-medium text-ink">{{ $record->workedDurationLabel() ?? '—' }}</td>
                                 <td class="px-4 py-3"><x-stamp :status="$record->workflow_state" /></td>
                                 <td class="whitespace-nowrap px-4 py-3 text-right">
                                     @if ($editable)
@@ -284,7 +286,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="7" class="px-5 py-8 text-center text-ink-soft">No attendance records match this report.</td></tr>
+                            <tr><td colspan="8" class="px-5 py-8 text-center text-ink-soft">No attendance records match this report.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

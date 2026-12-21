@@ -669,7 +669,7 @@ class AttendanceController extends Controller
                 ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,code,name', 'statusOption:id,code,label'])
                 ->orderByDesc('work_date')
                 ->orderBy('employee_id')
-                ->paginate(50)
+                ->paginate(25)
                 ->withQueryString(),
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
             'departments' => Department::query()->whereIn('branch_id', $branchIds)->with('branch:id,name')->orderBy('name')->get(),

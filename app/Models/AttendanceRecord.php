@@ -58,6 +58,40 @@ class AttendanceRecord extends Model
         return $this->belongsTo(User::class, 'reviewed_by');
     }
 
+    public function workedMinutes(): ?int
+    {
+        if (! $this->check_in || ! $this->check_out) {
+            return null;
+        }
+
+        $toSeconds = static function (string $time): int {
+            $parts = array_map('intval', explode(':', $time) + [0, 0, 0]);
+
+            return $parts[0] * 3600 + $parts[1] * 60 + $parts[2];
+        };
+
+        $in = $toSeconds($this->check_in);
+        $out = $toSeconds($this->check_out);
+        if ($out < $in) {
+            $out += 86400;
+        }
+
+        return intdiv($out - $in, 60);
+    }
+
+    public function workedDurationLabel(): ?string
+    {
+        $minutes = $this->workedMinutes();
+        if ($minutes === null) {
+            return null;
+        }
+
+        $hours = intdiv($minutes, 60);
+        $mins = $minutes % 60;
+
+        return sprintf('%dh %02dm', $hours, $mins);
+    }
+
     public function versions(): HasMany
     {
         return $this->hasMany(AttendanceRecordVersion::class);

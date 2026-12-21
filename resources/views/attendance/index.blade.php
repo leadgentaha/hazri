@@ -214,6 +214,7 @@
                             <th class="px-4 py-2.5">Branch / Shift</th>
                             <th class="px-4 py-2.5">Status</th>
                             <th class="px-4 py-2.5">Times</th>
+                            <th class="px-4 py-2.5">Worked</th>
                             <th class="px-4 py-2.5">Workflow</th>
                             <th class="px-4 py-2.5 text-right"><span class="sr-only">Actions</span></th>
                         </tr>
@@ -245,6 +246,9 @@
                                 <td class="whitespace-nowrap px-4 py-3 tabular max-md:col-start-3 max-md:p-0 max-md:text-right max-md:text-xs">
                                     {{ $record->check_in ? substr($record->check_in, 0, 5) : '—' }} / {{ $record->check_out ? substr($record->check_out, 0, 5) : '—' }}
                                 </td>
+                                <td class="whitespace-nowrap px-4 py-3 tabular text-ink-soft max-md:col-start-3 max-md:p-0 max-md:text-right max-md:text-xs">
+                                    {{ $record->workedDurationLabel() ?? '—' }}
+                                </td>
                                 <td class="px-4 py-3 max-md:col-start-3 max-md:row-start-1 max-md:p-0 max-md:text-right">
                                     <x-stamp :status="$record->workflow_state" />
                                 </td>
@@ -266,7 +270,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="7" class="px-5 py-8 text-center text-ink-soft">No manual attendance records for these filters.</td></tr>
+                            <tr><td colspan="8" class="px-5 py-8 text-center text-ink-soft">No manual attendance records for these filters.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
