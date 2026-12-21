@@ -26,6 +26,7 @@
                         Pull all devices ({{ $devices->count() }})
                     </button>
                 @endif
+                <button type="button" data-dialog-open="device-guide-drawer" class="btn btn-quiet">Connection guide</button>
                 @if ($canManage)
                     <button type="button" data-device-new class="btn btn-primary">
                         <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
@@ -34,26 +35,6 @@
                 @endif
             </div>
         </div>
-
-        {{-- Cloud Push (No Bridge Needed) + PC Ethernet Bridge --}}
-        <section class="rounded-xl border border-rule bg-white p-4 sm:p-5 space-y-3">
-            <div class="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-950">
-                <p class="font-semibold">Bridge-free Cloud Push (Recommended — works 24/7 even when PCs are off)</p>
-                <p class="mt-1">On your ZKTeco device menu go to <strong>Comm. → Cloud Server Setting (ADMS)</strong>: set <strong>Server Mode = ADMS</strong>, <strong>Enable Domain Name = ON</strong>, <strong>Server Address = <code class="font-mono">hr.tahafaisal.me</code></strong>, <strong>Port = <code class="font-mono">443</code></strong>, and enter the device's <strong>Serial Number</strong> below. Punches will push automatically in real time with no PC bridge needed.</p>
-            </div>
-            <div class="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <h2 class="text-sm font-bold text-ink">PC Ethernet Bridge (optional local pull)</h2>
-                    <p class="mt-0.5 text-xs text-ink-soft">
-                        If your device does not support ADMS or port forwarding, run <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.72rem]">node hazri-zkteco-bridge.mjs</code> on the Ethernet PC, then click <strong>Pull attendance</strong>.
-                    </p>
-                </div>
-                <span data-bridge-status class="stamp stamp-neutral shrink-0">Checking PC bridge…</span>
-            </div>
-            <p class="text-xs text-ink-soft">
-                Device User PINs on the ZKTeco terminal are matched automatically to employee codes (e.g. PIN <code class="font-mono">11</code> matches <code class="font-mono">LHR-011</code> or <code class="font-mono">11</code>). Synced check-in and check-out times are recorded directly without requiring manual approval.
-            </p>
-        </section>
 
         {{-- Device list --}}
         @if ($devices->isEmpty())
@@ -65,6 +46,7 @@
                         Pull all devices ({{ $devices->count() }})
                     </button>
                 @endif
+                <button type="button" data-dialog-open="device-guide-drawer" class="btn btn-quiet">Connection guide</button>
                 @if ($canManage)
                     <button type="button" data-device-new class="btn btn-primary mt-4">Add your first ZKTeco device</button>
                 @endif
@@ -141,6 +123,7 @@
                         Pull all devices ({{ $devices->count() }})
                     </button>
                 @endif
+                <button type="button" data-dialog-open="device-guide-drawer" class="btn btn-quiet">Connection guide</button>
                 @if ($canManage)
                                 <button type="button" class="btn btn-quiet px-3 py-1.5 text-xs"
                                     data-device-edit
@@ -233,6 +216,56 @@
             @if ($logs->hasPages())<div class="border-t border-rule px-5 py-3">{{ $logs->links() }}</div>@endif
         </section>
     </div>
+
+    {{-- Connection guide drawer --}}
+    <dialog id="device-guide-drawer" data-dialog aria-labelledby="device-guide-title"
+        class="drawer m-0 ml-auto h-dvh max-h-none w-full max-w-lg border-l border-rule bg-white p-0 text-ink shadow-2xl">
+        <div class="flex h-full flex-col">
+            <header class="flex items-center justify-between border-b border-rule px-5 py-4">
+                <div>
+                    <h2 id="device-guide-title" class="text-base font-semibold">ZKTeco connection guide</h2>
+                    <p class="text-xs text-ink-soft">Choose bridge-free Cloud Push, Direct IP, or local Ethernet Bridge.</p>
+                </div>
+                <button type="button" data-dialog-close class="rounded p-1 text-ink-soft hover:bg-paper hover:text-ink" aria-label="Close">
+                    <svg aria-hidden="true" class="size-5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                </button>
+            </header>
+            <div class="flex-1 space-y-4 overflow-y-auto px-5 py-5 text-sm">
+                <div class="flex items-center justify-between rounded-lg border border-rule bg-slate-50 px-3.5 py-2.5">
+                    <span class="text-xs font-medium text-ink">Local PC bridge status</span>
+                    <span data-bridge-status class="stamp stamp-neutral">Checking PC bridge…</span>
+                </div>
+
+                <section class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-950">
+                    <h3 class="text-sm font-semibold">1. Bridge-free Cloud Push (ADMS — Recommended)</h3>
+                    <p class="mt-1">Works 24/7 across multiple offices without any PC or router port forwarding:</p>
+                    <ol class="mt-2 list-decimal space-y-1 pl-4">
+                        <li>Pull or test the device once via Ethernet so Hazri saves its <strong>Serial Number</strong> automatically (or enter it in Edit).</li>
+                        <li>On the ZKTeco screen, go to <strong>Comm. → Cloud Server Setting (ADMS)</strong>.</li>
+                        <li>Set <strong>Server Mode = ADMS</strong>, <strong>Enable Domain Name = ON</strong>, <strong>Server Address = <code class="font-mono">hr.tahafaisal.me</code></strong>, <strong>Port = <code class="font-mono">443</code></strong>.</li>
+                    </ol>
+                </section>
+
+                <section class="rounded-xl border border-rule bg-white p-4 text-xs text-ink-soft">
+                    <h3 class="text-sm font-semibold text-ink">2. Direct Server LAN (IP + Port, no bridge)</h3>
+                    <p class="mt-1">Forward TCP port <code class="font-mono text-ink">4370</code> on your office router to the ZKTeco device's LAN IP, set Connection mode to <strong>Direct Server LAN</strong>, and enter your office's public IP/DDNS + Comm Key.</p>
+                </section>
+
+                <section class="rounded-xl border border-rule bg-white p-4 text-xs text-ink-soft">
+                    <h3 class="text-sm font-semibold text-ink">3. Local PC Ethernet Bridge</h3>
+                    <p class="mt-1">Use when devices are only reachable on local Ethernet (<code class="font-mono text-ink">192.168.x.x</code>). Download the PC bridge or Windows auto-start (<code class="font-mono text-ink">.bat</code>), then click <strong>Pull attendance</strong> or <strong>Pull all devices</strong>.</p>
+                </section>
+
+                <section class="rounded-xl border border-rule bg-white p-4 text-xs text-ink-soft">
+                    <h3 class="text-sm font-semibold text-ink">Employee PIN matching &amp; auto-recording</h3>
+                    <p class="mt-1">Device PINs match employee codes automatically (e.g. PIN <code class="font-mono text-ink">11</code> matches <code class="font-mono text-ink">LHR-011</code> or <code class="font-mono text-ink">11</code>). Earliest punch becomes check-in, latest punch becomes check-out, and records are marked reviewed immediately without going to Approvals.</p>
+                </section>
+            </div>
+            <footer class="border-t border-rule px-5 py-3 text-right">
+                <button type="button" data-dialog-close class="btn btn-quiet">Close</button>
+            </footer>
+        </div>
+    </dialog>
 
     {{-- Add / Edit ZKTeco device drawer --}}
     @if ($canManage)
