@@ -10,6 +10,7 @@ use App\Models\BiometricAttendanceLog;
 use App\Models\BiometricDevice;
 use App\Models\Employee;
 use App\Models\EmployeeShiftAssignment;
+use App\Models\Shift;
 use App\Services\Payroll\AttendancePayrollCalculator;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -159,6 +160,9 @@ class BiometricSyncService
             ->filter(fn (BiometricAttendanceLog $log) => $log->employee_id !== null)
             ->groupBy(fn (BiometricAttendanceLog $log) => $log->employee_id.'|'.$log->punched_at->format('Y-m-d'));
 
+        $fallbackShift = $device->defaultShift
+            ?? Shift::query()->where('branch_id', $device->branch_id)->where('is_active', true)->orderBy('id')->first();
+
         $created = 0;
         $updated = 0;
 
@@ -187,7 +191,7 @@ class BiometricSyncService
                 ->with('shift')
                 ->first();
 
-            $shift = $assignment?->shift ?? $device->defaultShift;
+            $shift = $assignment?->shift ?? $fallbackShift;
             if (! $shift || ! $shift->is_active) {
                 continue;
             }
