@@ -61,12 +61,16 @@ Route::middleware('guest')->group(function (): void {
 Route::middleware(['auth', 'active-user'])->group(function (): void {
     Route::get('/account', [AccountController::class, 'show'])->name('account.show');
     Route::get('/approvals', ApprovalsController::class)->name('approvals.index');
+    Route::get('/approvals/print', [ApprovalsController::class, 'print'])->name('approvals.print');
     Route::get('/admin/audit', [AuditLogController::class, 'index'])
         ->middleware('can:audit.view')
         ->name('admin.audit.index');
     Route::get('/admin/audit/export', [AuditLogController::class, 'export'])
         ->middleware(['can:audit.view', 'throttle:heavy'])
         ->name('admin.audit.export');
+    Route::get('/admin/audit/print', [AuditLogController::class, 'print'])
+        ->middleware('can:audit.view')
+        ->name('admin.audit.print');
     Route::delete('/admin/audit/clear', [AuditLogController::class, 'clear'])
         ->middleware(['can:audit.view', 'can:settings.manage'])
         ->name('admin.audit.clear');
@@ -79,8 +83,12 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     Route::get('/dashboard', DashboardController::class)
         ->middleware('can:dashboard.view')
         ->name('dashboard');
+    Route::get('/dashboard/print', [DashboardController::class, 'print'])
+        ->middleware('can:dashboard.view')
+        ->name('dashboard.print');
     Route::prefix('people-operations')->name('people-operations.')->group(function (): void {
         Route::get('/', [PeopleOperationsController::class, 'index'])->name('index');
+        Route::get('/print', [PeopleOperationsController::class, 'print'])->name('print');
         Route::get('/calendar', LeaveCalendarController::class)
             ->middleware('can:leaves.view')
             ->name('calendar');
@@ -117,6 +125,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     });
     Route::prefix('hiring')->name('hiring.')->group(function (): void {
         Route::get('/', [HiringController::class, 'index'])->name('index');
+        Route::get('/print', [HiringController::class, 'print'])->name('print');
         Route::get('/candidates/export', [HiringController::class, 'exportCandidates'])->middleware(['can:hiring.view', 'throttle:heavy'])->name('candidates.export');
         Route::post('/candidates/bulk', [HiringController::class, 'bulkCandidates'])->middleware('can:hiring.manage')->name('candidates.bulk');
         Route::post('/candidates', [HiringController::class, 'storeCandidate'])->middleware('can:hiring.manage')->name('candidates.store');
@@ -135,6 +144,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     Route::prefix('hr-letters')->name('letters.')->group(function (): void {
         Route::get('/', [HrLetterController::class, 'index'])->middleware('can:letters.view')->name('index');
         Route::get('/export', [HrLetterController::class, 'export'])->middleware('throttle:heavy')->middleware('can:letters.view')->name('export');
+        Route::get('/print', [HrLetterController::class, 'printRegister'])->middleware('can:letters.download')->name('register.print');
         Route::get('/templates', [HrLetterController::class, 'templates'])->middleware('can:letters.view')->name('templates');
         Route::post('/templates', [HrLetterController::class, 'storeTemplate'])->middleware('can:letters.create')->name('templates.store');
         Route::post('/templates/{template}/status', [HrLetterController::class, 'updateTemplateStatus'])->middleware('can:letters.create')->name('templates.status');
@@ -160,10 +170,13 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::post('/runs/{run}/items/{item}/calculate', [PayrollController::class, 'calculateItem'])->middleware('throttle:heavy')->middleware('can:payroll.create')->name('items.calculate');
         Route::put('/policies/{branch}', [PayrollController::class, 'updatePolicy'])->middleware('can:payroll.policy.manage')->name('policies.update');
         Route::post('/runs/{run}/transition/{action}', [PayrollController::class, 'transition'])->name('runs.transition');
+        Route::get('/runs/{run}/print', [PayrollController::class, 'printRun'])->middleware('throttle:heavy')->middleware('can:payroll.print')->name('runs.print');
+        Route::get('/runs/{run}/slips/print', [PayrollController::class, 'printSlips'])->middleware('throttle:heavy')->middleware('can:payroll.print')->name('runs.slips.print');
         Route::get('/runs/{run}/items/{item}/slip', [PayrollController::class, 'slip'])->middleware('throttle:heavy')->middleware('can:payroll.print')->name('slip');
     });
     Route::prefix('organization')->name('organization.')->middleware('can:organization.manage')->group(function (): void {
         Route::get('/', [OrganizationController::class, 'index'])->name('index');
+        Route::get('/print', [OrganizationController::class, 'print'])->name('print');
         Route::post('/branches', [OrganizationController::class, 'storeBranch'])->name('branches.store');
         Route::patch('/branches/{branch}', [OrganizationController::class, 'updateBranch'])->name('branches.update');
         Route::patch('/branches/{branch}/status', [OrganizationController::class, 'updateBranchStatus'])->name('branches.status');
@@ -176,6 +189,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     });
     Route::prefix('shifts')->name('shifts.')->group(function (): void {
         Route::get('/', [ShiftController::class, 'index'])->middleware('can:shifts.view')->name('index');
+        Route::get('/print', [ShiftController::class, 'print'])->middleware('can:shifts.view')->name('print');
         Route::get('/assignments', [ShiftController::class, 'assignments'])->middleware('can:shifts.view')->name('assignments');
         Route::get('/assignments/export', [ShiftController::class, 'exportAssignments'])->middleware('can:shifts.view')->name('assignments.export');
         Route::get('/roster', [ShiftController::class, 'roster'])->middleware('can:shifts.view')->name('roster');
@@ -209,6 +223,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     });
     Route::prefix('attendance/devices')->name('attendance.devices.')->group(function (): void {
         Route::get('/', [BiometricDeviceController::class, 'index'])->middleware('can:attendance.view')->name('index');
+        Route::get('/print', [BiometricDeviceController::class, 'printLogs'])->middleware('can:attendance.print')->name('print');
         Route::get('/bridge-script', [BiometricDeviceController::class, 'bridgeScript'])->middleware('can:attendance.view')->name('bridge-script');
         Route::get('/windows-installer', [BiometricDeviceController::class, 'windowsInstaller'])->middleware('can:attendance.view')->name('windows-installer');
         Route::post('/', [BiometricDeviceController::class, 'store'])->middleware('can:attendance.policy.manage')->name('store');
@@ -220,6 +235,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
     });
     Route::prefix('attendance')->name('attendance.')->group(function (): void {
         Route::get('/', [AttendanceController::class, 'index'])->middleware('can:attendance.view')->name('index');
+        Route::get('/print', [AttendanceController::class, 'printDaily'])->middleware(['can:attendance.view', 'can:attendance.print'])->name('print');
         Route::get('/reports/monthly', [AttendanceController::class, 'monthly'])
             ->middleware('can:attendance.view')
             ->name('reports.monthly');
@@ -265,6 +281,9 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/export', [EmployeeController::class, 'export'])->middleware('throttle:heavy')
             ->middleware(['can:employees.view', 'can:employees.export'])
             ->name('export');
+        Route::get('/print', [EmployeeController::class, 'printDirectory'])
+            ->middleware(['can:employees.view', 'can:employees.print'])
+            ->name('directory.print');
         Route::post('/bulk-action', [EmployeeController::class, 'bulkAction'])
             ->name('bulk-action');
         Route::get('/import', [EmployeeImportController::class, 'create'])
@@ -329,6 +348,9 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/', [UserController::class, 'index'])
             ->middleware('can:users.view')
             ->name('index');
+        Route::get('/print', [UserController::class, 'print'])
+            ->middleware('can:users.view')
+            ->name('print');
         Route::get('/create', [UserController::class, 'create'])
             ->middleware('can:users.manage')
             ->name('create');

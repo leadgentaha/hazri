@@ -58,6 +58,12 @@
                     </p>
                 </div>
                 <div class="flex flex-wrap items-start gap-2">
+                    @if ($me->can('payroll.print') && $canSee)
+                        <a href="{{ route('payroll.runs.print', [$run, ...request()->except('page')]) }}" target="_blank" rel="noopener" class="btn btn-quiet text-xs">Print register A4</a>
+                        @if ($me->can('employees.salary.print'))
+                            <a href="{{ route('payroll.runs.slips.print', [$run, ...request()->except('page')]) }}" target="_blank" rel="noopener" class="btn btn-quiet text-xs">Print all slips A4</a>
+                        @endif
+                    @endif
                     @php
                         $stepNote = fn (string $text) => '<p class="max-w-xs rounded-lg bg-slate-50 px-3 py-2 text-xs text-ink-soft">'.e($text).'</p>';
                     @endphp

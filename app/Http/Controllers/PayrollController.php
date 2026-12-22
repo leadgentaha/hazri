@@ -922,6 +922,86 @@ class PayrollController extends Controller
         ));
     }
 
+    public function printRun(Request $request, PayrollRun $run): View
+    {
+        abort_unless($request->user()->can('payroll.view') && $request->user()->can('payroll.print') && $request->user()->can('employees.salary.view'), 403);
+        $run = $this->visibleRun($request, $run)->load('branch:id,name');
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'department_id' => ['nullable', 'integer'],
+            'state' => ['nullable', Rule::in(array_keys(self::ITEM_STATES))],
+            'sort' => ['nullable', Rule::in(array_keys(self::ITEM_SORTS))],
+            'item_ids' => ['nullable', 'array', 'max:500'],
+            'item_ids.*' => ['integer'],
+        ]);
+        $filters['sort'] ??= 'added';
+
+        $index = $this->itemIndex($run);
+        $ids = $this->filterItemIds($index, $filters, $run);
+        $selectedItemIds = array_values(array_unique(array_map('intval', $filters['item_ids'] ?? [])));
+        if ($selectedItemIds !== []) {
+            $ids = $ids->intersect($selectedItemIds)->values();
+        }
+
+        $items = PayrollItem::query()->whereIn('id', $ids->take(500))->with([
+            'employee:id,employee_code,full_name,department_id',
+            'employee.department:id,name',
+            'components',
+            'adjustments',
+        ])->get()->sortBy(fn (PayrollItem $item) => $ids->search($item->id))->values();
+
+        return view('payroll.print-run', [
+            'run' => $run,
+            'items' => $items,
+            'truncated' => $ids->count() > 500,
+            'totalMatching' => $ids->count(),
+            'appliedFilters' => array_filter([
+                'Branch' => $run->branch->name,
+                'Period' => $run->period_starts_on->format('j M Y').' – '.$run->period_ends_on->format('j M Y'),
+                'Status' => ucfirst($run->status),
+                'Department' => ! empty($filters['department_id']) ? Department::find($filters['department_id'])?->name : null,
+                'State' => $filters['state'] ?? null,
+                'Search' => $filters['search'] ?? null,
+                'Selected' => $selectedItemIds !== [] ? count($selectedItemIds).' employee(s)' : null,
+            ]),
+            'backUrl' => route('payroll.runs.show', $run),
+        ]);
+    }
+
+    public function printSlips(Request $request, PayrollRun $run): View
+    {
+        abort_unless($request->user()->can('payroll.print')
+            && $request->user()->can('employees.salary.view')
+            && $request->user()->can('employees.salary.print'), 403);
+        $run = $this->visibleRun($request, $run)->load('branch:id,name');
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'department_id' => ['nullable', 'integer'],
+            'item_ids' => ['nullable', 'array', 'max:200'],
+            'item_ids.*' => ['integer'],
+        ]);
+
+        $index = $this->itemIndex($run);
+        $ids = $this->filterItemIds($index, $filters + ['sort' => 'added'], $run);
+        $selectedItemIds = array_values(array_unique(array_map('intval', $filters['item_ids'] ?? [])));
+        if ($selectedItemIds !== []) {
+            $ids = $ids->intersect($selectedItemIds)->values();
+        }
+
+        $items = PayrollItem::query()->whereIn('id', $ids->take(200))->with([
+            'employee.branch',
+            'employee.department:id,name',
+            'components',
+            'adjustments',
+        ])->get()->sortBy(fn (PayrollItem $item) => $ids->search($item->id))->values();
+
+        return view('payroll.print-slips', [
+            'run' => $run,
+            'items' => $items,
+            'backUrl' => route('payroll.runs.show', $run),
+        ]);
+    }
+
     public function slip(Request $request, PayrollRun $run, PayrollItem $item): Response
     {
         abort_unless($request->user()->can('payroll.print')

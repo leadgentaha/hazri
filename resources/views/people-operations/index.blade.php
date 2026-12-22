@@ -22,6 +22,7 @@
                 <p class="mt-1 text-sm text-ink-soft">Create leave requests, configure branch leave policies, manage holidays, and review salary advances.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ route('people-operations.print') }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
                 @can('leaves.view')
                     <a href="{{ route('people-operations.calendar') }}" class="btn btn-quiet">Leave calendar</a>
                 @endcan

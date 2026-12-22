@@ -27,6 +27,58 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ShiftController extends Controller
 {
+    public function print(Request $request): View
+    {
+        abort_unless($request->user()->can('shifts.view'), 403);
+        $user = $request->user();
+        $branchIds = $user->visibleBranchIds();
+        $today = today()->format('Y-m-d');
+
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'branch_id' => ['nullable', 'integer'],
+            'department_id' => ['nullable', 'integer'],
+            'status' => ['nullable', 'in:active,inactive'],
+            'employee_ids' => ['nullable', 'array', 'max:200'],
+            'employee_ids.*' => ['integer'],
+        ]);
+        $employeeIds = array_values(array_unique(array_map('intval', $filters['employee_ids'] ?? [])));
+
+        $shifts = Shift::query()
+            ->whereIn('branch_id', $branchIds)
+            ->when($filters['branch_id'] ?? null, fn (Builder $q, int $id) => $q->where('branch_id', $id))
+            ->when($filters['department_id'] ?? null, fn (Builder $q, int $id) => $q->where('department_id', $id))
+            ->when(($filters['status'] ?? null) === 'active', fn (Builder $q) => $q->where('is_active', true))
+            ->when(($filters['status'] ?? null) === 'inactive', fn (Builder $q) => $q->where('is_active', false))
+            ->when(! empty($filters['search']), function (Builder $q) use ($filters): void {
+                $t = '%'.trim($filters['search']).'%';
+                $q->where(fn (Builder $i) => $i->where('name', 'like', $t)->orWhere('code', 'like', $t));
+            })
+            ->with([
+                'branch:id,name',
+                'department:id,name',
+                'assignments' => fn ($q) => $q->activeOn($today)
+                    ->when($employeeIds !== [], fn (Builder $a) => $a->whereIn('employee_id', $employeeIds))
+                    ->whereHas('employee', fn (Builder $e) => $e->visibleTo($user)->where('status', 'active')->whereNull('archived_at'))
+                    ->with('employee:id,employee_code,full_name'),
+            ])
+            ->orderBy('name')
+            ->limit(100)
+            ->get();
+
+        return view('shifts.print', [
+            'shifts' => $shifts,
+            'appliedFilters' => array_filter([
+                'Branch' => ! empty($filters['branch_id']) ? Branch::find($filters['branch_id'])?->name : null,
+                'Department' => ! empty($filters['department_id']) ? Department::find($filters['department_id'])?->name : null,
+                'Status' => ! empty($filters['status']) ? ucfirst($filters['status']) : null,
+                'Search' => $filters['search'] ?? null,
+                'Selected' => $employeeIds !== [] ? count($employeeIds).' employee(s)' : null,
+            ]),
+            'backUrl' => route('shifts.index', array_diff_key($filters, ['employee_ids' => 1])),
+        ]);
+    }
+
     public function index(Request $request): View
     {
         $user = $request->user();

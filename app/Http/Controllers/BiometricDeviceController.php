@@ -70,6 +70,46 @@ class BiometricDeviceController extends Controller
         ]);
     }
 
+    public function printLogs(Request $request): View
+    {
+        abort_unless($request->user()->can('attendance.print'), 403);
+        $branchIds = $request->user()->visibleBranchIds();
+        $logFilters = $request->validate([
+            'log_date' => ['nullable', 'date_format:Y-m-d'],
+            'log_sort' => ['nullable', Rule::in(['punched_desc', 'punched_asc', 'employee'])],
+        ]);
+        $logSort = $logFilters['log_sort'] ?? 'punched_desc';
+
+        $logsQuery = BiometricAttendanceLog::query()
+            ->whereHas('device', fn ($q) => $q->whereIn('branch_id', $branchIds))
+            ->when($logFilters['log_date'] ?? null, fn ($q, string $date) => $q->whereDate('punched_at', $date))
+            ->with(['device:id,name,branch_id', 'employee:id,employee_code,full_name', 'attendanceRecord:id,work_date,workflow_state']);
+
+        $logsQuery = match ($logSort) {
+            'punched_asc' => $logsQuery->orderBy('punched_at'),
+            'employee' => $logsQuery->orderBy('device_user_id')->orderByDesc('punched_at'),
+            default => $logsQuery->orderByDesc('punched_at'),
+        };
+
+        $totalMatching = (clone $logsQuery)->count();
+        $logs = $logsQuery->limit(500)->get();
+
+        return view('attendance.devices.print', [
+            'logs' => $logs,
+            'truncated' => $totalMatching > 500,
+            'totalMatching' => $totalMatching,
+            'appliedFilters' => array_filter([
+                'Date' => $logFilters['log_date'] ?? null,
+                'Sort' => match ($logSort) {
+                    'punched_asc' => 'Oldest first',
+                    'employee' => 'By Device PIN',
+                    default => 'Newest first',
+                },
+            ]),
+            'backUrl' => route('attendance.devices.index', $logFilters),
+        ]);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         abort_unless($request->user()->can('attendance.policy.manage'), 403);

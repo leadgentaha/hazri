@@ -21,6 +21,7 @@
                 @endforeach
             </nav>
             <div class="flex flex-wrap gap-2">
+                <a href="{{ route('organization.print') }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
                 @if ($tab === 'all' || $tab === 'branches')
                     <button type="button" data-dialog-open="new-branch-drawer" class="btn {{ $tab === 'branches' ? 'btn-primary' : 'btn-quiet' }}">Add branch</button>
                 @endif

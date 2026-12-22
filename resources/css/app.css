@@ -452,6 +452,11 @@
         color: var(--color-red-700);
     }
 
+    /* Ensure HTML hidden attribute always wins over flex/grid utilities. */
+    [hidden] {
+        display: none !important;
+    }
+
     [aria-invalid='true'] {
         border-color: var(--color-red-600) !important;
     }

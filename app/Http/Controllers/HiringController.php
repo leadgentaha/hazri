@@ -29,6 +29,34 @@ class HiringController extends Controller
 {
     private const PRIVATE_DISK = 'employee_private';
 
+    public function print(Request $request): View
+    {
+        $user = $request->user();
+        $canViewCandidates = $user->can('hiring.view');
+        $canViewBudgets = $user->can('hiring-budget.view');
+        abort_unless($canViewCandidates || $canViewBudgets, 403);
+        $branchIds = $user->visibleBranchIds();
+        $filters = $this->candidateFilters($request);
+
+        $candidates = $canViewCandidates
+            ? $this->filteredCandidates($request, $branchIds, $filters)->limit(400)->get()
+            : collect();
+        $budgets = $canViewBudgets
+            ? HiringBudget::query()->whereIn('branch_id', $branchIds)->with(['branch:id,name', 'department:id,name', 'designation:id,name'])->orderByDesc('id')->limit(200)->get()
+            : collect();
+
+        return view('hiring.print', [
+            'candidates' => $candidates,
+            'budgets' => $budgets,
+            'appliedFilters' => array_filter([
+                'Branch' => ! empty($filters['branch_id']) ? Branch::find($filters['branch_id'])?->name : null,
+                'Stage' => ! empty($filters['status']) ? ucfirst($filters['status']) : null,
+                'Search' => ! empty($filters['search']) ? $filters['search'] : null,
+            ]),
+            'backUrl' => route('hiring.index', $request->except('page')),
+        ]);
+    }
+
     public function index(Request $request): View
     {
         $user = $request->user();

@@ -11,6 +11,7 @@ use App\Models\EmployeeAdvanceRepayment;
 use App\Models\EmployeeLeaveRequest;
 use App\Models\EmployeeLeaveType;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,6 +23,68 @@ use Illuminate\View\View;
 
 class PeopleOperationsController extends Controller
 {
+    public function print(Request $request): View
+    {
+        abort_unless($request->user()->can('leaves.view') || $request->user()->can('advances.view'), 403);
+        $user = $request->user();
+        $branchIds = $user->visibleBranchIds();
+
+        $filters = $request->validate([
+            'branch_id' => ['nullable', 'integer'],
+            'status' => ['nullable', 'string', 'max:32'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'employee_ids' => ['nullable', 'array', 'max:200'],
+            'employee_ids.*' => ['integer'],
+        ]);
+        if (! empty($filters['branch_id'])) {
+            abort_unless(in_array((int) $filters['branch_id'], $branchIds, true), 404);
+        }
+        $employeeIds = array_values(array_unique(array_map('intval', $filters['employee_ids'] ?? [])));
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        $leaves = $user->can('leaves.view')
+            ? EmployeeLeaveRequest::query()
+                ->whereIn('branch_id', $branchIds)
+                ->when($filters['branch_id'] ?? null, fn (Builder $q, int $id) => $q->where('branch_id', $id))
+                ->when($filters['status'] ?? null, fn (Builder $q, string $s) => $q->where('status', $s))
+                ->when($employeeIds !== [], fn (Builder $q) => $q->whereIn('employee_id', $employeeIds))
+                ->whereHas('employee', function (Builder $q) use ($user, $search): void {
+                    $q->visibleTo($user)->when($search !== '', fn (Builder $e) => $e->where(fn (Builder $i) => $i->where('full_name', 'like', "%{$search}%")->orWhere('employee_code', 'like', "%{$search}%")));
+                })
+                ->with(['employee:id,employee_code,full_name', 'leaveType:id,name,is_paid', 'branch:id,name'])
+                ->orderByDesc('starts_on')
+                ->limit(300)
+                ->get()
+            : collect();
+
+        $advances = $user->can('advances.view')
+            ? EmployeeAdvance::query()
+                ->whereIn('branch_id', $branchIds)
+                ->when($filters['branch_id'] ?? null, fn (Builder $q, int $id) => $q->where('branch_id', $id))
+                ->when($filters['status'] ?? null, fn (Builder $q, string $s) => $q->where('status', $s))
+                ->when($employeeIds !== [], fn (Builder $q) => $q->whereIn('employee_id', $employeeIds))
+                ->whereHas('employee', function (Builder $q) use ($user, $search): void {
+                    $q->visibleTo($user)->when($search !== '', fn (Builder $e) => $e->where(fn (Builder $i) => $i->where('full_name', 'like', "%{$search}%")->orWhere('employee_code', 'like', "%{$search}%")));
+                })
+                ->with(['employee:id,employee_code,full_name', 'branch:id,name', 'repayments'])
+                ->orderByDesc('created_at')
+                ->limit(300)
+                ->get()
+            : collect();
+
+        return view('people-operations.print', [
+            'leaves' => $leaves,
+            'advances' => $advances,
+            'appliedFilters' => array_filter([
+                'Branch' => ! empty($filters['branch_id']) ? Branch::find($filters['branch_id'])?->name : null,
+                'Status' => ! empty($filters['status']) ? ucfirst($filters['status']) : null,
+                'Search' => $search ?: null,
+                'Selected' => $employeeIds !== [] ? count($employeeIds).' employee(s)' : null,
+            ]),
+            'backUrl' => route('people-operations.index'),
+        ]);
+    }
+
     public function index(Request $request): View
     {
         abort_unless(

@@ -58,6 +58,9 @@
                         Export CSV
                     </a>
                 @endif
+                @can('employees.print')
+                    <a href="{{ route('employees.directory.print', request()->except('page')) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
+                @endcan
                 @if ($canCreate)
                     <button type="button" data-dialog-open="new-employee" class="btn btn-primary">
                         <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
@@ -281,6 +284,10 @@
                 <button type="button" data-bulk-clear class="text-xs font-medium text-ink-soft underline underline-offset-2 hover:text-ink">Clear</button>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+                @can('employees.print')
+                    <button type="button" data-print-selected data-print-selector="input[data-bulk-checkbox]:checked" data-print-param="employee_ids[]"
+                        data-print-url="{{ route('employees.directory.print', request()->except('page')) }}" class="btn btn-quiet text-xs">Print selected A4</button>
+                @endcan
                 @if ($canExport)
                     <form method="GET" action="{{ route('employees.export') }}" data-bulk-export-form class="inline-flex">
                         <div data-bulk-inputs></div>

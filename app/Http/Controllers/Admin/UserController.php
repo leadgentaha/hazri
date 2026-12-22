@@ -25,6 +25,45 @@ use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
 {
+    public function print(Request $request): View
+    {
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'role' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:active,inactive'],
+            'branch_id' => ['nullable', 'integer'],
+        ]);
+        $search = trim($validated['search'] ?? '');
+        $roleFilter = $validated['role'] ?? null;
+        $statusFilter = $validated['status'] ?? null;
+        $branchId = isset($validated['branch_id']) ? (int) $validated['branch_id'] : null;
+
+        $users = User::query()
+            ->with(['roles:id,name', 'branches:id,name'])
+            ->when($search !== '', function (Builder $query) use ($search): void {
+                $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
+                $query->where(fn (Builder $q) => $q->where('name', 'like', $like)->orWhere('email', 'like', $like));
+            })
+            ->when($roleFilter, fn (Builder $q, string $r) => $q->whereHas('roles', fn (Builder $rq) => $rq->where('name', $r)))
+            ->when($statusFilter === 'active', fn (Builder $q) => $q->where('is_active', true))
+            ->when($statusFilter === 'inactive', fn (Builder $q) => $q->where('is_active', false))
+            ->when($branchId, fn (Builder $q, int $id) => $q->whereHas('branches', fn (Builder $bq) => $bq->where('branches.id', $id)))
+            ->orderBy('name')
+            ->limit(500)
+            ->get();
+
+        return view('admin.users.print', [
+            'users' => $users,
+            'appliedFilters' => array_filter([
+                'Role' => $roleFilter,
+                'Status' => $statusFilter ? ucfirst($statusFilter) : null,
+                'Branch' => $branchId ? Branch::find($branchId)?->name : null,
+                'Search' => $search ?: null,
+            ]),
+            'backUrl' => route('admin.users.index', $validated),
+        ]);
+    }
+
     public function index(Request $request): View
     {
         $validated = $request->validate([

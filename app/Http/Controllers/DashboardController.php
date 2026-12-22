@@ -24,6 +24,24 @@ class DashboardController extends Controller
     /** Tiles drawn per branch before the strip says "and N more". */
     private const TILE_LIMIT = 120;
 
+    public function print(Request $request, PendingWork $pendingWork, AttendancePayrollCalculator $calculator): View
+    {
+        $view = $this->__invoke($request, $pendingWork, $calculator);
+        $data = $view->getData();
+        $branchName = ! empty($data['selectedBranchId'])
+            ? $data['branches']->firstWhere('id', $data['selectedBranchId'])?->name
+            : 'All visible branches';
+
+        return view('dashboard.print', [
+            ...$data,
+            'appliedFilters' => array_filter([
+                'Branch scope' => $branchName,
+                'As of' => now()->format('j M Y'),
+            ]),
+            'backUrl' => route('dashboard', $request->only('branch_id')),
+        ]);
+    }
+
     public function __invoke(Request $request, PendingWork $pendingWork, AttendancePayrollCalculator $calculator): View
     {
         $user = $request->user();

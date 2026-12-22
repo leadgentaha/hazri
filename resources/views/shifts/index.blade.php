@@ -14,8 +14,9 @@
     <div class="space-y-5">
         <div class="flex flex-wrap items-end justify-between gap-3">
             @include('shifts.partials.tabs', ['current' => 'index'])
-            @if ($canManageShifts)
-                <div class="flex flex-wrap gap-2">
+            <div class="flex flex-wrap gap-2">
+                <a href="{{ route('shifts.print', request()->except('page')) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
+                @if ($canManageShifts)
                     @if ($activeShifts->isNotEmpty())
                         <button type="button" data-dialog-open="bulk-assign" class="btn btn-quiet">
                             Bulk assign
@@ -25,8 +26,8 @@
                         <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
                         New shift
                     </button>
-                </div>
-            @endif
+                @endif
+            </div>
         </div>
 
         <dl class="grid grid-cols-2 gap-3 md:grid-cols-4">

@@ -30,6 +30,7 @@
                     </a>
                 @endforeach
             </nav>
+            <a href="{{ route('approvals.print', request()->only(['category', 'search'])) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
         </div>
 
         {{-- Summary KPIs --}}

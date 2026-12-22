@@ -16,12 +16,15 @@
     <div class="space-y-5">
         <div class="flex flex-wrap items-end justify-between gap-3">
             <p class="text-sm text-ink-soft">Manage sign-in accounts, roles, specific permissions, and branch access scopes.</p>
-            @if ($canCreate)
-                <a href="{{ route('admin.users.create') }}" class="btn btn-primary max-sm:w-full max-sm:justify-center">
-                    <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
-                    Create user
-                </a>
-            @endif
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ route('admin.users.print', request()->except('page')) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
+                @if ($canCreate)
+                    <a href="{{ route('admin.users.create') }}" class="btn btn-primary max-sm:w-full max-sm:justify-center">
+                        <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
+                        Create user
+                    </a>
+                @endif
+            </div>
         </div>
 
         @if (session('status'))

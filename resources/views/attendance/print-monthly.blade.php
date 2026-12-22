@@ -1,44 +1,88 @@
-<!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Attendance report · {{ $month }}</title>
-    <style>
-        body { color: #0f172a; font: 13px/1.45 system-ui, sans-serif; margin: 2rem auto; max-width: 1200px; padding: 0 1rem; }
-        h1 { margin: 0 0 1rem; }
-        table { border-collapse: collapse; width: 100%; }
-        th, td { border: 1px solid #cbd5e1; padding: .4rem; text-align: left; }
-        th { background: #f1f5f9; }
-        .toolbar { margin-bottom: 1rem; }
-        @media print { body { margin: 0; max-width: none; padding: 0; } .toolbar { display: none; } }
-    </style>
-</head>
-<body>
-    <div class="toolbar"><button type="button" onclick="window.print()">Print</button></div>
-    <h1>Attendance report · {{ $month }}</h1>
+@extends('layouts.print', [
+    'title' => 'Attendance report · '.$month,
+    'subtitle' => $start->format('j M Y').' – '.$end->format('j M Y'),
+    'orientation' => 'landscape',
+])
+
+@section('content')
     @php($days = fn ($value) => rtrim(rtrim(number_format((float) $value, 2, '.', ''), '0'), '.'))
-    <h2>Off days and late arrivals</h2>
-    <p>Worked out with each branch's payroll rules, as payroll Calculate does. Late means check-in after shift start plus grace minutes.</p>
-    <table style="margin-bottom: 1.5rem">
-        <thead><tr><th>Employee ID</th><th>Name</th><th>Branch</th><th>Worked</th><th>Off days</th><th>Allowed</th><th>Beyond allowance</th><th>Late</th><th>Late minutes</th><th>Late days deducted</th><th>Not reviewed</th></tr></thead>
+
+    @if ($truncated)
+        <p class="trunc-note">Showing the first 500 of {{ number_format($totalMatching) }} attendance log entries. Filter by branch or employee for a narrower printout.</p>
+    @endif
+
+    <h2>Employee Summary &amp; Payroll Outcomes ({{ $employees->count() }})</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Code</th>
+                <th>Employee</th>
+                <th>Branch</th>
+                <th class="num">Worked days</th>
+                <th class="num">Off days</th>
+                <th class="num">Allowed</th>
+                <th class="num">Extra off</th>
+                <th class="num">Late</th>
+                <th class="num">Late min</th>
+                <th class="num">Late deducted</th>
+                <th class="num">Not reviewed</th>
+            </tr>
+        </thead>
         <tbody>
             @forelse ($employees as $employee)
                 @php($o = $outcomes[$employee->id])
-                <tr><td>{{ $employee->employee_code }}</td><td>{{ $employee->full_name }}</td><td>{{ $employee->branch->name }}</td><td>{{ $o['worked_days'] }}</td><td>{{ $o['off_days'] }}</td><td>{{ $days($o['allowed_off_days']) }}</td><td>{{ $days($o['extra_off_days']) }}</td><td>{{ $o['late_count'] }}</td><td>{{ $o['late_minutes'] }}</td><td>{{ $o['late_deduction_enabled'] ? $o['late_deducted_days'] : 'Off' }}</td><td>{{ $o['unreviewed_records'] }}</td></tr>
+                <tr>
+                    <td class="mono">{{ $employee->employee_code }}</td>
+                    <td><strong>{{ $employee->full_name }}</strong></td>
+                    <td>{{ $employee->branch->name }}</td>
+                    <td class="num">{{ $o['worked_days'] }}</td>
+                    <td class="num">{{ $o['off_days'] }}</td>
+                    <td class="num">{{ $days($o['allowed_off_days']) }}</td>
+                    <td class="num">{{ $days($o['extra_off_days']) }}</td>
+                    <td class="num">{{ $o['late_count'] }}</td>
+                    <td class="num">{{ $o['late_minutes'] }}</td>
+                    <td class="num">{{ $o['late_deduction_enabled'] ? $o['late_deducted_days'] : 'Off' }}</td>
+                    <td class="num">{{ $o['unreviewed_records'] }}</td>
+                </tr>
             @empty
-                <tr><td colspan="11">No employees in this scope for the month.</td></tr>
+                <tr><td colspan="11" class="muted" style="text-align:center;padding:14px;">No employees in this scope for the period.</td></tr>
             @endforelse
         </tbody>
     </table>
-    <h2>Recorded attendance</h2>
+
+    <h2>Daily Attendance Logs ({{ $records->count() }})</h2>
     <table>
-        <thead><tr><th>Date</th><th>Employee ID</th><th>Name</th><th>Branch</th><th>Department</th><th>Shift</th><th>Status</th><th>Workflow</th></tr></thead>
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Code</th>
+                <th>Employee</th>
+                <th>Branch / Dept</th>
+                <th>Shift</th>
+                <th>Status</th>
+                <th class="num">Check-in</th>
+                <th class="num">Check-out</th>
+                <th class="num">Worked</th>
+                <th>State</th>
+            </tr>
+        </thead>
         <tbody>
-            @foreach ($records as $record)
-                <tr><td>{{ $record->work_date->format('Y-m-d') }}</td><td>{{ $record->employee->employee_code }}</td><td>{{ $record->employee->full_name }}</td><td>{{ $record->employee->branch->name }}</td><td>{{ $record->employee->department?->name ?? '—' }}</td><td>{{ $record->shift->name }}</td><td>{{ $record->statusOption->label }}</td><td>{{ ucfirst($record->workflow_state) }}</td></tr>
-            @endforeach
+            @forelse ($records as $record)
+                <tr>
+                    <td class="mono">{{ $record->work_date->format('Y-m-d') }}</td>
+                    <td class="mono">{{ $record->employee->employee_code }}</td>
+                    <td>{{ $record->employee->full_name }}</td>
+                    <td>{{ $record->employee->branch->name }}{{ $record->employee->department ? ' · '.$record->employee->department->name : '' }}</td>
+                    <td>{{ $record->shift->name }}</td>
+                    <td>{{ $record->statusOption->label }}</td>
+                    <td class="num">{{ $record->check_in ? substr($record->check_in, 0, 5) : '—' }}</td>
+                    <td class="num">{{ $record->check_out ? substr($record->check_out, 0, 5) : '—' }}</td>
+                    <td class="num"><strong>{{ $record->workedDurationLabel() ?? '—' }}</strong></td>
+                    <td>{{ ucfirst($record->workflow_state) }}</td>
+                </tr>
+            @empty
+                <tr><td colspan="10" class="muted" style="text-align:center;padding:14px;">No recorded attendance for this period.</td></tr>
+            @endforelse
         </tbody>
     </table>
-</body>
-</html>
+@endsection

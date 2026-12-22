@@ -181,6 +181,76 @@ class EmployeeController extends Controller
         }, 'employees.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    public function printDirectory(Request $request): View
+    {
+        abort_unless($request->user()->can('employees.print'), 403);
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'branch_id' => ['nullable', 'integer'],
+            'department_id' => ['nullable', 'integer'],
+            'designation_id' => ['nullable', 'integer'],
+            'status' => ['nullable', Rule::in(['active', 'inactive'])],
+            'employment_type' => ['nullable', 'string', 'max:64'],
+            'include_archived' => ['nullable', 'boolean'],
+            'sort' => ['nullable', Rule::in(['code_asc', 'code_desc', 'name_asc', 'name_desc', 'joining_desc', 'joining_asc'])],
+            'employee_ids' => ['nullable', 'array', 'max:500'],
+            'employee_ids.*' => ['integer'],
+            'mode' => ['nullable', Rule::in(['directory', 'pack'])],
+        ]);
+        $filters['sort'] = $filters['sort'] ?? 'code_asc';
+        $employeeIds = array_values(array_unique(array_map('intval', $filters['employee_ids'] ?? [])));
+
+        $user = $request->user();
+        $canPrintSensitive = $user->can('employees.sensitive.view') && $user->can('employees.sensitive.print');
+        $canPrintSalary = $user->can('employees.salary.view') && $user->can('employees.salary.print');
+
+        $query = $this->filteredEmployeesQuery($user, $filters, [
+            'id', 'employee_code', 'full_name', 'branch_id', 'department_id',
+            'designation_id', 'employment_type', 'joining_date', 'status', 'archived_at', 'reporting_manager_id',
+            ...($canPrintSensitive ? ['email', 'phone', 'address', 'emergency_contact_name', 'emergency_contact_phone'] : []),
+        ])
+            ->when($employeeIds !== [], fn (Builder $q) => $q->whereIn('id', $employeeIds))
+            ->with(['branch:id,name', 'department:id,name', 'designation:id,name', 'reportingManager:id,full_name']);
+
+        $totalMatching = (clone $query)->count();
+        $employees = $query->limit(500)->get();
+        if ($canPrintSalary && ($filters['mode'] ?? '') === 'pack') {
+            $employees->load(['compensationRecords' => fn ($q) => $q->orderByDesc('effective_from')->limit(1)]);
+        }
+
+        AuditLog::query()->create([
+            'actor_id' => $user->id,
+            'event' => 'employee.directory_printed',
+            'subject_type' => User::class,
+            'subject_id' => $user->id,
+            'properties' => [
+                'count' => $employees->count(),
+                'selected' => $employeeIds !== [],
+            ],
+            'ip_address' => $request->ip(),
+            'created_at' => now(),
+        ]);
+
+        return view('employees.print-directory', [
+            'employees' => $employees,
+            'mode' => $filters['mode'] ?? ($employeeIds !== [] && $employees->count() <= 20 ? 'pack' : 'directory'),
+            'canPrintSensitive' => $canPrintSensitive,
+            'canPrintSalary' => $canPrintSalary,
+            'truncated' => $totalMatching > 500,
+            'totalMatching' => $totalMatching,
+            'appliedFilters' => array_filter([
+                'Branch' => ! empty($filters['branch_id']) ? Branch::find($filters['branch_id'])?->name : null,
+                'Department' => ! empty($filters['department_id']) ? Department::find($filters['department_id'])?->name : null,
+                'Designation' => ! empty($filters['designation_id']) ? Designation::find($filters['designation_id'])?->name : null,
+                'Status' => ! empty($filters['status']) ? ucfirst($filters['status']) : null,
+                'Type' => $filters['employment_type'] ?? null,
+                'Search' => $filters['search'] ?? null,
+                'Selected' => $employeeIds !== [] ? count($employeeIds).' employee(s)' : null,
+            ]),
+            'backUrl' => route('employees.index', array_diff_key($filters, ['employee_ids' => 1, 'mode' => 1])),
+        ]);
+    }
+
     public function print(Request $request, Employee $employee): View
     {
         $canPrintSensitive = $request->user()->can('employees.sensitive.view')

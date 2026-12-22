@@ -79,6 +79,37 @@ class HrLetterController extends Controller
         ]);
     }
 
+    public function printRegister(Request $request): View
+    {
+        abort_unless($request->user()->can('letters.view') && $request->user()->can('letters.download'), 403);
+        $filters = $this->letterFilters($request);
+        $letterIds = array_values(array_unique(array_map('intval', $request->validate([
+            'letter_ids' => ['nullable', 'array', 'max:200'],
+            'letter_ids.*' => ['integer'],
+        ])['letter_ids'] ?? [])));
+
+        $query = $this->filteredLetters($request, $filters)
+            ->when($letterIds !== [], fn (Builder $q) => $q->whereIn('id', $letterIds))
+            ->with(['employee:id,employee_code,full_name,branch_id', 'employee.branch:id,name', 'template:id,name,version,letter_type', 'issuer:id,name']);
+
+        $totalMatching = (clone $query)->count();
+        $letters = $query->limit(300)->get();
+
+        return view('letters.print-register', [
+            'letters' => $letters,
+            'truncated' => $totalMatching > 300,
+            'totalMatching' => $totalMatching,
+            'appliedFilters' => array_filter([
+                'Type' => ! empty($filters['type']) ? HrLetterTemplate::typeLabel($filters['type']) : null,
+                'Template' => $filters['template'] ?: null,
+                'Status' => $filters['status'] ? ucfirst($filters['status']) : null,
+                'Search' => $filters['search'] ?: null,
+                'Selected' => $letterIds !== [] ? count($letterIds).' letter(s)' : null,
+            ]),
+            'backUrl' => route('letters.index', $request->except(['page', 'letter_ids'])),
+        ]);
+    }
+
     public function export(Request $request): StreamedResponse
     {
         abort_unless($request->user()->can('letters.view'), 403);

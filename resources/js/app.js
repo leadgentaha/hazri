@@ -358,6 +358,23 @@ document.querySelectorAll('form[data-picker]').forEach((form) => {
     refresh();
 });
 
+// One-click A4 print for selected rows (preserves current filter query params).
+document.querySelectorAll('[data-print-selected]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        const selector = btn.dataset.printSelector;
+        const paramName = btn.dataset.printParam || 'ids[]';
+        const baseUrl = btn.dataset.printUrl;
+        if (!baseUrl || !selector) return;
+
+        const checked = [...document.querySelectorAll(selector)].map((el) => el.value).filter(Boolean);
+        if (checked.length === 0) return;
+
+        const url = new URL(baseUrl, window.location.origin);
+        checked.forEach((id) => url.searchParams.append(paramName, id));
+        window.open(url.toString(), '_blank', 'noopener');
+    });
+});
+
 import './letters.js';
 import './hiring.js';
 import './employees.js';

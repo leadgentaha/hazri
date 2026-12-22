@@ -806,23 +806,119 @@ class AttendanceController extends Controller
         }, "attendance-{$month}.csv", ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    public function printDaily(Request $request): View
+    {
+        abort_unless($request->user()->can('attendance.print'), 403);
+        $filters = $request->validate([
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'branch_id' => ['nullable', 'integer'],
+            'department_id' => ['nullable', 'integer'],
+            'employee_id' => ['nullable', 'integer'],
+            'shift_id' => ['nullable', 'integer'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'workflow_state' => ['nullable', Rule::in(self::WORKFLOW_STATES)],
+            'status_code' => ['nullable', 'string', 'max:50'],
+            'sort' => ['nullable', Rule::in(self::SORTS)],
+            'record_ids' => ['nullable', 'array', 'max:500'],
+            'record_ids.*' => ['integer'],
+        ]);
+        $date = $filters['date'] ?? today()->format('Y-m-d');
+        $sort = $filters['sort'] ?? 'shift';
+        $this->authorizeSelectedBranch($request->user(), $filters['branch_id'] ?? null);
+        $this->authorizeSelectedShift($request->user(), $filters['shift_id'] ?? null);
+        $this->authorizeSelectedDepartment($request->user(), $filters['department_id'] ?? null);
+
+        $recordIds = array_values(array_unique(array_map('intval', $filters['record_ids'] ?? [])));
+        $query = $this->applyRecordFilters($this->dayRecords($request->user(), $filters, $date), $filters)
+            ->when($recordIds !== [], fn (Builder $q) => $q->whereIn('id', $recordIds));
+
+        $totalMatching = (clone $query)->count();
+        $records = $this->sortRecords($query, $sort)
+            ->with([
+                'employee:id,employee_code,full_name,branch_id,department_id',
+                'employee.branch:id,name',
+                'employee.department:id,name',
+                'shift:id,code,name',
+                'statusOption:id,code,label',
+            ])
+            ->limit(500)
+            ->get();
+
+        $totalMinutes = (int) $records->sum(fn (AttendanceRecord $r) => $r->workedMinutes() ?? 0);
+        $presentCount = $records->filter(fn ($r) => strtolower($r->statusOption->code) === 'present' || strtolower($r->statusOption->label) === 'present')->count();
+        $lateCount = $records->filter(fn ($r) => str_contains(strtolower($r->statusOption->code.' '.$r->statusOption->label), 'late'))->count();
+        $this->recordExportAudit($request, 'attendance.daily_printed', $records->count(), $date, $filters);
+
+        return view('attendance.print-daily', [
+            'date' => $date,
+            'records' => $records,
+            'truncated' => $totalMatching > 500,
+            'totalMatching' => $totalMatching,
+            'kpis' => [
+                'total' => $records->count(),
+                'present' => $presentCount,
+                'late' => $lateCount,
+                'worked_label' => sprintf('%dh %02dm', intdiv($totalMinutes, 60), $totalMinutes % 60),
+            ],
+            'appliedFilters' => array_filter([
+                'Date' => CarbonImmutable::parse($date)->format('j M Y'),
+                'Branch' => ! empty($filters['branch_id']) ? Branch::find($filters['branch_id'])?->name : null,
+                'Department' => ! empty($filters['department_id']) ? Department::find($filters['department_id'])?->name : null,
+                'Shift' => ! empty($filters['shift_id']) ? Shift::find($filters['shift_id'])?->name : null,
+                'Status' => ! empty($filters['status_code']) ? ucfirst($filters['status_code']) : null,
+                'State' => ! empty($filters['workflow_state']) ? ucfirst($filters['workflow_state']) : null,
+                'Search' => ! empty($filters['search']) ? $filters['search'] : null,
+                'Selected' => $recordIds !== [] ? count($recordIds).' row(s)' : null,
+            ]),
+            'backUrl' => route('attendance.index', array_filter(array_intersect_key($filters, array_flip(['date', 'branch_id', 'department_id', 'shift_id', 'search', 'workflow_state', 'status_code', 'sort'])))),
+        ]);
+    }
+
     public function printMonthly(Request $request, AttendancePayrollCalculator $calculator): View
     {
         abort_unless($request->user()->can('attendance.print'), 403);
         $filters = $this->validateReportFilters($request);
+        $employeeIds = array_values(array_unique(array_map('intval', $request->validate([
+            'employee_ids' => ['nullable', 'array', 'max:500'],
+            'employee_ids.*' => ['integer'],
+        ])['employee_ids'] ?? [])));
+
         [$month, $start, $end] = $this->resolvePeriod($filters);
-        $query = $this->applyRecordFilters($this->periodQuery($request->user(), $filters, $start, $end), $filters);
+        $query = $this->applyRecordFilters($this->periodQuery($request->user(), $filters, $start, $end), $filters)
+            ->when($employeeIds !== [], fn (Builder $q) => $q->whereIn('employee_id', $employeeIds));
         $this->recordExportAudit($request, 'attendance.printed', (clone $query)->count(), $month, $filters);
 
-        $employees = $this->reportEmployees($request->user(), $filters, $start, $end)->get();
+        $employees = $this->reportEmployees($request->user(), $filters, $start, $end)
+            ->when($employeeIds !== [], fn (Builder $q) => $q->whereIn('employees.id', $employeeIds))
+            ->limit(250)
+            ->get();
+
+        $totalMatching = (clone $query)->count();
+        $records = $query
+            ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,name', 'statusOption:id,code,label'])
+            ->orderByDesc('work_date')
+            ->orderBy('employee_id')
+            ->limit(500)
+            ->get();
 
         return view('attendance.print-monthly', [
             'month' => $month,
+            'start' => $start,
+            'end' => $end,
             'employees' => $employees,
             'outcomes' => $this->employeeOutcomes($employees, $start, $end, $calculator),
-            'records' => $query
-                ->with(['employee:id,employee_code,full_name,branch_id,department_id', 'employee.branch:id,name', 'employee.department:id,name', 'shift:id,name', 'statusOption:id,code,label'])
-                ->lazyById(500),
+            'records' => $records,
+            'truncated' => $totalMatching > 500,
+            'totalMatching' => $totalMatching,
+            'appliedFilters' => array_filter([
+                'Period' => $start->format('j M Y').' – '.$end->format('j M Y'),
+                'Branch' => ! empty($filters['branch_id']) ? Branch::find($filters['branch_id'])?->name : null,
+                'Department' => ! empty($filters['department_id']) ? Department::find($filters['department_id'])?->name : null,
+                'Shift' => ! empty($filters['shift_id']) ? Shift::find($filters['shift_id'])?->name : null,
+                'Search' => ! empty($filters['search']) ? $filters['search'] : null,
+                'Selected' => $employeeIds !== [] ? count($employeeIds).' employee(s)' : null,
+            ]),
+            'backUrl' => route('attendance.reports.monthly', $request->except('employee_ids')),
         ]);
     }
 

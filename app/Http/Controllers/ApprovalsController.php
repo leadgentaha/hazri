@@ -59,4 +59,19 @@ class ApprovalsController extends Controller
             'search' => trim((string) $request->query('search', '')),
         ]);
     }
+
+    public function print(Request $request, PendingWork $pendingWork): View
+    {
+        $view = $this->__invoke($request, $pendingWork);
+        $data = $view->getData();
+
+        return view('approvals.print', [
+            ...$data,
+            'appliedFilters' => array_filter([
+                'Category' => ucfirst($data['category']),
+                'Search' => $data['search'] ?: null,
+            ]),
+            'backUrl' => route('approvals.index', $request->only(['category', 'search'])),
+        ]);
+    }
 }

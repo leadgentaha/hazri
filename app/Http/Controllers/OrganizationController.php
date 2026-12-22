@@ -21,6 +21,21 @@ use Illuminate\View\View;
 
 class OrganizationController extends Controller
 {
+    public function print(Request $request): View
+    {
+        $branches = Branch::query()->withCount(['departments', 'employees'])->orderBy('name')->get();
+        $departments = Department::query()->with('branch:id,name,code')->withCount('employees')->orderBy('name')->get();
+        $designations = Designation::query()->withCount('employees')->orderBy('name')->get();
+
+        return view('organization.print', [
+            'branches' => $branches,
+            'departments' => $departments,
+            'designations' => $designations,
+            'appliedFilters' => ['Scope' => 'All branches, departments & designations'],
+            'backUrl' => route('organization.index'),
+        ]);
+    }
+
     public function index(Request $request): View
     {
         $tab = in_array($request->query('tab'), ['all', 'branches', 'departments', 'designations'], true)

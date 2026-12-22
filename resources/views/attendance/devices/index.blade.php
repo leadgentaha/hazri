@@ -37,6 +37,9 @@
                     </button>
                 @endif
                 <button type="button" data-dialog-open="device-guide-drawer" class="btn btn-quiet">Connection guide</button>
+                @can('attendance.print')
+                    <a href="{{ route('attendance.devices.print', request()->except('page')) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
+                @endcan
                 @if ($canManage)
                     <button type="button" data-device-new class="btn btn-primary">
                         <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v10M3 8h10"/></svg>
@@ -57,6 +60,9 @@
                     </button>
                 @endif
                 <button type="button" data-dialog-open="device-guide-drawer" class="btn btn-quiet">Connection guide</button>
+                @can('attendance.print')
+                    <a href="{{ route('attendance.devices.print', request()->except('page')) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
+                @endcan
                 @if ($canManage)
                     <button type="button" data-device-new class="btn btn-primary mt-4">Add your first ZKTeco device</button>
                 @endif
@@ -134,6 +140,9 @@
                     </button>
                 @endif
                 <button type="button" data-dialog-open="device-guide-drawer" class="btn btn-quiet">Connection guide</button>
+                @can('attendance.print')
+                    <a href="{{ route('attendance.devices.print', request()->except('page')) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
+                @endcan
                 @if ($canManage)
                                 <button type="button" class="btn btn-quiet px-3 py-1.5 text-xs"
                                     data-device-edit

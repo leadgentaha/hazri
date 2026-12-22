@@ -16,6 +16,7 @@
                     <svg aria-hidden="true" class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>
                     Export CSV
                 </a>
+                <a href="{{ route('admin.audit.print', request()->except('page')) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
                 @can('settings.manage')
                     <details class="relative" data-menu>
                         <summary class="btn btn-quiet cursor-pointer list-none text-red-700 hover:bg-red-50 [&::-webkit-details-marker]:hidden">

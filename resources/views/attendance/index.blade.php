@@ -25,6 +25,9 @@
                 <a href="{{ route('attendance.index', [...request()->except('page', 'unmarked'), 'date' => $prevDate]) }}" class="btn btn-quiet px-2.5 py-1.5 text-xs">← {{ $parsedDate->subDay()->format('j M') }}</a>
                 <a href="{{ route('attendance.index', [...request()->except('page', 'unmarked'), 'date' => $todayDate]) }}" class="btn {{ $date === $todayDate ? 'btn-primary' : 'btn-quiet' }} px-3 py-1.5 text-xs">Today</a>
                 <a href="{{ route('attendance.index', [...request()->except('page', 'unmarked'), 'date' => $nextDate]) }}" class="btn btn-quiet px-2.5 py-1.5 text-xs">{{ $parsedDate->addDay()->format('j M') }} →</a>
+                @can('attendance.print')
+                    <a href="{{ route('attendance.print', request()->except('page', 'unmarked')) }}" target="_blank" rel="noopener" class="btn btn-quiet px-3 py-1.5 text-xs">Print A4</a>
+                @endcan
             </div>
         </div>
 
@@ -181,6 +184,10 @@
             <div data-att-bulk-bar hidden class="flex flex-wrap items-center justify-between gap-3 border-b border-rule bg-hazri-50 px-5 py-2.5 text-sm">
                 <span class="font-semibold text-hazri-900"><span data-att-bulk-count>0</span> selected</span>
                 <div class="flex flex-wrap items-center gap-2">
+                    @can('attendance.print')
+                        <button type="button" data-print-selected data-print-selector="input[data-att-check]:checked" data-print-param="record_ids[]"
+                            data-print-url="{{ route('attendance.print', request()->except('page', 'unmarked')) }}" class="btn btn-quiet px-3 py-1.5 text-xs">Print selected</button>
+                    @endcan
                     @if ($canUpdate)
                         <button type="button" data-dialog-open="bulk-adjust-drawer" class="btn btn-quiet px-3 py-1.5 text-xs">Manual adjust selected</button>
                     @endif

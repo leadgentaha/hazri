@@ -67,6 +67,7 @@
                 @foreach (array_slice($actions, 0, 3) as $action)
                     <a href="{{ route($action['route']) }}" class="btn btn-quiet {{ $loop->first ? '' : 'max-sm:hidden' }}">{{ $action['label'] }}</a>
                 @endforeach
+                <a href="{{ route('dashboard.print', request()->only('branch_id')) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
                 @if ($waitingTotal > 0)
                     <a href="{{ route('approvals.index') }}" class="btn btn-primary">Open approvals <span class="tabular">({{ $waitingTotal }})</span></a>
                 @endif

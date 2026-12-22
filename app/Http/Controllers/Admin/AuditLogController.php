@@ -16,6 +16,29 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AuditLogController extends Controller
 {
+    public function print(Request $request): View
+    {
+        $filters = $this->validateFilters($request);
+        $query = $this->filteredQuery($filters)->orderByDesc('id');
+        $totalMatching = (clone $query)->count();
+        $logs = $query->limit(300)->get();
+        $actors = User::query()->whereIn('id', $logs->pluck('actor_id')->filter()->unique())->pluck('name', 'id');
+
+        return view('admin.audit.print', [
+            'logs' => $logs,
+            'actors' => $actors,
+            'truncated' => $totalMatching > 300,
+            'totalMatching' => $totalMatching,
+            'appliedFilters' => array_filter([
+                'Event' => $filters['event'] ?? null,
+                'Search' => $filters['search'] ?? null,
+                'From' => $filters['from'] ?? null,
+                'To' => $filters['to'] ?? null,
+            ]),
+            'backUrl' => route('admin.audit.index', $filters),
+        ]);
+    }
+
     public function index(Request $request): View
     {
         $filters = $this->validateFilters($request);
