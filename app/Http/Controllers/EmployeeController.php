@@ -214,7 +214,8 @@ class EmployeeController extends Controller
 
         $totalMatching = (clone $query)->count();
         $employees = $query->limit(500)->get();
-        if ($canPrintSalary && ($filters['mode'] ?? '') === 'pack') {
+        $mode = $filters['mode'] ?? ($employeeIds !== [] && $employees->count() <= 8 ? 'pack' : 'directory');
+        if ($canPrintSalary && $mode === 'pack') {
             $employees->load(['compensationRecords' => fn ($q) => $q->orderByDesc('effective_from')->limit(1)]);
         }
 
@@ -233,7 +234,7 @@ class EmployeeController extends Controller
 
         return view('employees.print-directory', [
             'employees' => $employees,
-            'mode' => $filters['mode'] ?? ($employeeIds !== [] && $employees->count() <= 20 ? 'pack' : 'directory'),
+            'mode' => $mode,
             'canPrintSensitive' => $canPrintSensitive,
             'canPrintSalary' => $canPrintSalary,
             'truncated' => $totalMatching > 500,
