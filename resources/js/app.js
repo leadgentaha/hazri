@@ -223,10 +223,12 @@ document.querySelectorAll('form[data-auto-submit]').forEach((form) => {
     let timer;
     form.querySelectorAll('select').forEach((select) => select.addEventListener('change', () => form.requestSubmit()));
     form.querySelectorAll('input[type="search"]').forEach((input) => {
-        input.addEventListener('input', () => {
-            window.clearTimeout(timer);
-            timer = window.setTimeout(() => form.requestSubmit(), 400);
-        });
+        if (!input.hasAttribute('data-search-enter')) {
+            input.addEventListener('input', () => {
+                window.clearTimeout(timer);
+                timer = window.setTimeout(() => form.requestSubmit(), 400);
+            });
+        }
         input.addEventListener('keydown', (event) => {
             if (event.key === 'Enter') {
                 event.preventDefault();

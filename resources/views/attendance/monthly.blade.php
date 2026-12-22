@@ -65,7 +65,7 @@
             </div>
             <div>
                 <label for="rep-search" class="text-xs font-medium text-ink-soft">Search employee</label>
-                <input id="rep-search" type="search" name="search" value="{{ $filters['search'] ?? '' }}" placeholder="Name or code" maxlength="100" class="mt-1 block w-full text-sm">
+                <input id="rep-search" type="search" name="search" value="{{ $filters['search'] ?? '' }}" data-search-enter placeholder="Name or ID (press Enter)" maxlength="100" class="mt-1 block w-full text-sm">
             </div>
             <div>
                 <label for="rep-branch" class="text-xs font-medium text-ink-soft">Branch</label>

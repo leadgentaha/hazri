@@ -83,7 +83,7 @@
             </div>
             <div class="min-w-48 flex-1">
                 <label for="att-search" class="sr-only">Search employee</label>
-                <input id="att-search" type="search" name="search" value="{{ $filters['search'] ?? '' }}" placeholder="Search employee name or code" maxlength="100" class="w-full rounded-lg border-slate-300 text-sm">
+                <input id="att-search" type="search" name="search" value="{{ $filters['search'] ?? '' }}" data-search-enter placeholder="Search employee name or ID (press Enter)" maxlength="100" class="w-full rounded-lg border-slate-300 text-sm">
             </div>
             <div>
                 <label for="att-branch" class="sr-only">Branch</label>
