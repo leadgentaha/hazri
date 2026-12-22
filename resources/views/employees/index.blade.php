@@ -59,7 +59,10 @@
                     </a>
                 @endif
                 @can('employees.print')
-                    <a href="{{ route('employees.directory.print', request()->except('page')) }}" target="_blank" rel="noopener" class="btn btn-quiet">Print A4</a>
+                    <a href="{{ route('employees.directory.print', request()->except('page')) }}" target="_blank" rel="noopener"
+                        data-print-selected data-print-selector="input[data-bulk-checkbox]:checked" data-print-param="employee_ids[]" data-print-allow-all
+                        data-print-url="{{ route('employees.directory.print', request()->except('page')) }}"
+                        class="btn btn-quiet">Print A4</a>
                 @endcan
                 @if ($canCreate)
                     <button type="button" data-dialog-open="new-employee" class="btn btn-primary">

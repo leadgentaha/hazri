@@ -161,6 +161,12 @@
                                     <input type="hidden" name="active" value="{{ $family['active'] ? '0' : '1' }}">
                                     <button class="btn btn-quiet px-3 py-1.5 text-xs">{{ $family['active'] ? 'Archive' : 'Restore' }}</button>
                                 </form>
+                                <form method="POST" action="{{ route('letters.templates.destroy', $latest) }}"
+                                    data-confirm="Delete “{{ $latest->name }}” and all its versions? Existing issued letters will keep their snapshots." data-confirm-title="Delete template?" data-confirm-button="Delete" data-confirm-tone="danger">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button class="btn btn-quiet px-3 py-1.5 text-xs text-red-700 hover:bg-red-50">Delete</button>
+                                </form>
                             @endif
                         </div>
                     </article>

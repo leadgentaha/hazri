@@ -26,7 +26,10 @@
                 <a href="{{ route('attendance.index', [...request()->except('page', 'unmarked'), 'date' => $todayDate]) }}" class="btn {{ $date === $todayDate ? 'btn-primary' : 'btn-quiet' }} px-3 py-1.5 text-xs">Today</a>
                 <a href="{{ route('attendance.index', [...request()->except('page', 'unmarked'), 'date' => $nextDate]) }}" class="btn btn-quiet px-2.5 py-1.5 text-xs">{{ $parsedDate->addDay()->format('j M') }} →</a>
                 @can('attendance.print')
-                    <a href="{{ route('attendance.print', request()->except('page', 'unmarked')) }}" target="_blank" rel="noopener" class="btn btn-quiet px-3 py-1.5 text-xs">Print A4</a>
+                    <a href="{{ route('attendance.print', request()->except('page', 'unmarked')) }}" target="_blank" rel="noopener"
+                        data-print-selected data-print-selector="input[data-att-check]:checked" data-print-param="record_ids[]" data-print-allow-all
+                        data-print-url="{{ route('attendance.print', request()->except('page', 'unmarked')) }}"
+                        class="btn btn-quiet px-3 py-1.5 text-xs">Print A4</a>
                 @endcan
             </div>
         </div>
@@ -230,6 +233,7 @@
                         @forelse ($records as $record)
                             @php
                                 $statusCode = strtolower((string) $record->statusOption->code);
+                                $statusLabelLower = strtolower((string) $record->statusOption->label);
                                 $editable = $canUpdate && in_array($record->workflow_state, ['entered', 'returned'], true);
                             @endphp
                             <tr class="hover:bg-hazri-50/40 max-md:grid max-md:grid-cols-[auto_1fr_auto] max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-3">
@@ -246,7 +250,7 @@
                                 </td>
                                 <td class="px-4 py-3 max-md:col-start-2 max-md:p-0">
                                     <span class="inline-flex items-center gap-2">
-                                        <span class="tile size-3.5 {{ str_contains($statusCode, 'leave') ? 'tile-leave' : (str_contains($statusCode, 'absent') || str_contains($statusCode, 'off') ? 'tile-absent' : (str_contains($statusCode, 'late') ? 'tile-late' : ($statusCode === 'present' ? 'tile-present' : 'tile-other'))) }}" aria-hidden="true"></span>
+                                        <span class="tile size-3.5 {{ str_contains($statusCode, 'leave') || str_contains($statusLabelLower, 'leave') ? 'tile-leave' : (str_contains($statusCode, 'absent') || str_contains($statusCode, 'off') || str_contains($statusLabelLower, 'absent') ? 'tile-absent' : (str_contains($statusCode, 'late') || str_contains($statusLabelLower, 'late') ? 'tile-late' : ($statusCode === 'present' || $statusLabelLower === 'present' ? 'tile-present' : 'tile-other'))) }}" aria-hidden="true"></span>
                                         <span>{{ $record->statusOption->label }}</span>
                                     </span>
                                 </td>

@@ -148,6 +148,7 @@ Route::middleware(['auth', 'active-user'])->group(function (): void {
         Route::get('/templates', [HrLetterController::class, 'templates'])->middleware('can:letters.view')->name('templates');
         Route::post('/templates', [HrLetterController::class, 'storeTemplate'])->middleware('can:letters.create')->name('templates.store');
         Route::post('/templates/{template}/status', [HrLetterController::class, 'updateTemplateStatus'])->middleware('can:letters.create')->name('templates.status');
+        Route::delete('/templates/{template}', [HrLetterController::class, 'destroyTemplate'])->middleware('can:letters.create')->name('templates.destroy');
         Route::post('/preview', [HrLetterController::class, 'preview'])->middleware('throttle:60,1')->middleware('can:letters.issue')->name('preview');
         Route::post('/', [HrLetterController::class, 'issue'])->middleware('can:letters.issue')->name('issue');
         Route::get('/{letter}/pdf', [HrLetterController::class, 'downloadPdf'])->middleware('throttle:heavy')->middleware('can:letters.download')->name('pdf');

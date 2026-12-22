@@ -358,17 +358,18 @@ document.querySelectorAll('form[data-picker]').forEach((form) => {
     refresh();
 });
 
-// One-click A4 print for selected rows (preserves current filter query params).
+// One-click A4 print for selected rows (or all filtered rows when data-print-allow-all is set).
 document.querySelectorAll('[data-print-selected]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (event) => {
         const selector = btn.dataset.printSelector;
         const paramName = btn.dataset.printParam || 'ids[]';
-        const baseUrl = btn.dataset.printUrl;
+        const baseUrl = btn.dataset.printUrl || btn.getAttribute('href');
         if (!baseUrl || !selector) return;
 
         const checked = [...document.querySelectorAll(selector)].map((el) => el.value).filter(Boolean);
-        if (checked.length === 0) return;
+        if (checked.length === 0 && !btn.hasAttribute('data-print-allow-all')) return;
 
+        event.preventDefault();
         const url = new URL(baseUrl, window.location.origin);
         checked.forEach((id) => url.searchParams.append(paramName, id));
         window.open(url.toString(), '_blank', 'noopener');

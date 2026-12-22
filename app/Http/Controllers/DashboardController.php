@@ -114,10 +114,10 @@ class DashboardController extends Controller
                 ->whereDate('attendance_records.work_date', '>=', $monthStart)
                 ->whereDate('attendance_records.work_date', '<=', $monthEnd)
                 ->selectRaw('COUNT(attendance_records.id) as total')
-                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) = 'present' THEN 1 ELSE 0 END) as present_count")
-                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%late%' THEN 1 ELSE 0 END) as late_count")
-                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%leave%' THEN 1 ELSE 0 END) as leave_count")
-                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%absent%' OR LOWER(attendance_status_options.code) LIKE '%off%' THEN 1 ELSE 0 END) as absent_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) = 'present' OR LOWER(attendance_status_options.label) = 'present' THEN 1 ELSE 0 END) as present_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%late%' OR LOWER(attendance_status_options.label) LIKE '%late%' THEN 1 ELSE 0 END) as late_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%leave%' OR LOWER(attendance_status_options.label) LIKE '%leave%' THEN 1 ELSE 0 END) as leave_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%absent%' OR LOWER(attendance_status_options.code) LIKE '%off%' OR LOWER(attendance_status_options.label) LIKE '%absent%' THEN 1 ELSE 0 END) as absent_count")
                 ->first();
 
             $mTotal = (int) ($monthRows->total ?? 0);
@@ -144,10 +144,10 @@ class DashboardController extends Controller
                 ->whereDate('attendance_records.work_date', '<=', today()->toDateString())
                 ->selectRaw('attendance_records.work_date as day')
                 ->selectRaw('COUNT(attendance_records.id) as total')
-                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) = 'present' THEN 1 ELSE 0 END) as present_count")
-                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%late%' THEN 1 ELSE 0 END) as late_count")
-                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%leave%' THEN 1 ELSE 0 END) as leave_count")
-                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%absent%' OR LOWER(attendance_status_options.code) LIKE '%off%' THEN 1 ELSE 0 END) as absent_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) = 'present' OR LOWER(attendance_status_options.label) = 'present' THEN 1 ELSE 0 END) as present_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%late%' OR LOWER(attendance_status_options.label) LIKE '%late%' THEN 1 ELSE 0 END) as late_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%leave%' OR LOWER(attendance_status_options.label) LIKE '%leave%' THEN 1 ELSE 0 END) as leave_count")
+                ->selectRaw("SUM(CASE WHEN LOWER(attendance_status_options.code) LIKE '%absent%' OR LOWER(attendance_status_options.code) LIKE '%off%' OR LOWER(attendance_status_options.label) LIKE '%absent%' THEN 1 ELSE 0 END) as absent_count")
                 ->groupBy('attendance_records.work_date')
                 ->get()
                 ->keyBy(fn ($r) => CarbonImmutable::parse($r->day)->toDateString());
@@ -255,12 +255,13 @@ class DashboardController extends Controller
                 if ($record) {
                     $code = strtolower((string) $record->statusOption?->code);
                     $label = (string) ($record->statusOption?->label ?? 'Recorded');
+                    $labelLower = strtolower($label);
                     if (in_array($code, $offCodes, true)) {
-                        $kind = str_contains($code, 'leave') ? 'leave' : 'absent';
+                        $kind = str_contains($code, 'leave') || str_contains($labelLower, 'leave') ? 'leave' : 'absent';
                     } elseif ($calculator->minutesLate($record->check_in, $record->shift?->starts_at, (int) $record->shift?->grace_period_minutes) > 0) {
                         [$kind, $label] = ['late', 'Late'];
                     } else {
-                        $kind = $code === 'present' ? 'present' : 'other';
+                        $kind = ($code === 'present' || $labelLower === 'present' || str_starts_with($labelLower, 'present')) ? 'present' : 'other';
                     }
                 } elseif ($onLeave->has($employee->id)) {
                     [$kind, $label] = ['leave', 'On approved leave'];

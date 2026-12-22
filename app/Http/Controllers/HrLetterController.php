@@ -260,6 +260,23 @@ class HrLetterController extends Controller
             : Toast::info('Template archived', '“'.$template->name.'” is hidden from the issue form. Issued letters are not affected.'));
     }
 
+    public function destroyTemplate(Request $request, HrLetterTemplate $template): RedirectResponse
+    {
+        abort_unless($request->user()->can('letters.create'), 403);
+        $name = $template->name;
+
+        DB::transaction(function () use ($request, $template, $name): void {
+            $versionsCount = HrLetterTemplate::query()->where('name', $name)->count();
+            $this->audit($request, 'letter.template_deleted', $template, [
+                'template_name' => $name,
+                'versions_deleted' => $versionsCount,
+            ]);
+            HrLetterTemplate::query()->where('name', $name)->delete();
+        });
+
+        return back()->with('toast', Toast::info('Template deleted', '“'.$name.'” was removed. Previously issued letters remain intact.'));
+    }
+
     /*
      * Issuing.
      */
