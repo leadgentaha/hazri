@@ -168,11 +168,7 @@ class EmployeeFinancialRecordsTest extends TestCase
     private function createEmployee(): array
     {
         $branch = Branch::query()->create(['code' => 'NORTH', 'name' => 'North Branch', 'is_active' => true]);
-        $department = Department::query()->create([
-            'branch_id' => $branch->id,
-            'name' => 'Operations',
-            'is_active' => true,
-        ]);
+        $department = Department::query()->firstOrCreate(['name' => 'Operations'], ['is_active' => true]);
         $designation = Designation::query()->create(['name' => 'Officer', 'is_active' => true]);
         $employee = Employee::query()->create([
             'employee_code' => 'N-001',

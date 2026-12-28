@@ -156,7 +156,7 @@ class HiringController extends Controller
             'canViewCandidates' => $canViewCandidates,
             'canViewBudgets' => $canViewBudgets,
             'branches' => Branch::query()->whereIn('id', $branchIds)->orderBy('name')->get(),
-            'departments' => Department::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
+            'departments' => Department::query()->where('is_active', true)->orderBy('name')->get(),
             'designations' => Designation::query()->where('is_active', true)->orderBy('name')->get(),
             'candidates' => $candidates,
             'candidateStats' => $candidateStats,
@@ -190,7 +190,7 @@ class HiringController extends Controller
         return view('hiring.partials.candidate-drawer-body', [
             'candidate' => $candidate,
             'branches' => Branch::query()->whereIn('id', $branchIds)->orderBy('name')->get(),
-            'departments' => Department::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
+            'departments' => Department::query()->where('is_active', true)->orderBy('name')->get(),
             'designations' => Designation::query()->where('is_active', true)->orderBy('name')->get(),
             'canViewSensitive' => $user->can('hiring.sensitive.view'),
             'canViewDocuments' => $user->can('hiring.documents.view'),
@@ -202,7 +202,7 @@ class HiringController extends Controller
         abort_unless($request->user()->can('hiring.manage'), 403);
         $data = $request->validateWithBag('candidate', [
             'branch_id' => ['required', 'integer', Rule::exists('branches', 'id')->where('is_active', true)],
-            'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->where('branch_id', $request->input('branch_id'))->where('is_active', true)],
+            'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->where('is_active', true)],
             'designation_id' => ['required', 'integer', Rule::exists('designations', 'id')->where('is_active', true)],
             'full_name' => ['required', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
@@ -220,9 +220,6 @@ class HiringController extends Controller
             abort(403);
         }
         $this->authorizeBranch($request->user(), (int) $data['branch_id']);
-        if ($data['department_id'] && Department::query()->whereKey($data['department_id'])->value('branch_id') !== (int) $data['branch_id']) {
-            throw ValidationException::withMessages(['department_id' => 'The department must belong to the selected branch.'])->errorBag('candidate');
-        }
 
         $candidate = Candidate::query()->create([
             ...$data,
@@ -244,7 +241,7 @@ class HiringController extends Controller
 
         $data = $request->validateWithBag('candidateEdit', [
             'branch_id' => ['required', 'integer', Rule::exists('branches', 'id')->where('is_active', true)],
-            'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->where('branch_id', $request->input('branch_id'))->where('is_active', true)],
+            'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->where('is_active', true)],
             'designation_id' => ['required', 'integer', Rule::exists('designations', 'id')->where('is_active', true)],
             'full_name' => ['required', 'string', 'max:255'],
             'email' => ['nullable', 'email', 'max:255'],
@@ -262,9 +259,6 @@ class HiringController extends Controller
             abort(403);
         }
         $this->authorizeBranch($request->user(), (int) $data['branch_id']);
-        if ($data['department_id'] && Department::query()->whereKey($data['department_id'])->value('branch_id') !== (int) $data['branch_id']) {
-            throw ValidationException::withMessages(['department_id' => 'The department must belong to the selected branch.'])->errorBag('candidateEdit');
-        }
 
         $payload = [
             'branch_id' => $data['branch_id'],
@@ -547,7 +541,7 @@ class HiringController extends Controller
             $branch = Branch::query()->whereKey($candidate->branch_id)->where('is_active', true)->firstOrFail();
             $departmentId = $candidate->department_id;
             if ($departmentId !== null) {
-                Department::query()->whereKey($departmentId)->where('branch_id', $branch->id)->where('is_active', true)->firstOrFail();
+                Department::query()->whereKey($departmentId)->where('is_active', true)->firstOrFail();
             }
 
             $employee = Employee::query()->create([
@@ -599,9 +593,6 @@ class HiringController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
         $this->authorizeBranch($request->user(), (int) $data['branch_id']);
-        if ($data['department_id'] && Department::query()->whereKey($data['department_id'])->value('branch_id') !== (int) $data['branch_id']) {
-            throw ValidationException::withMessages(['department_id' => 'The department must belong to the selected branch.'])->errorBag('budget');
-        }
         if (($data['designation_id'] ?? null) && ! Designation::query()->whereKey($data['designation_id'])->where('is_active', true)->exists()) {
             throw ValidationException::withMessages(['designation_id' => 'Select an active designation.'])->errorBag('budget');
         }

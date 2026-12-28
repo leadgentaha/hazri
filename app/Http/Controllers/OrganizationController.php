@@ -23,8 +23,8 @@ class OrganizationController extends Controller
 {
     public function print(Request $request): View
     {
-        $branches = Branch::query()->withCount(['departments', 'employees'])->orderBy('name')->get();
-        $departments = Department::query()->with('branch:id,name,code')->withCount('employees')->orderBy('name')->get();
+        $branches = Branch::query()->withCount('employees')->orderBy('name')->get();
+        $departments = Department::query()->withCount('employees')->orderBy('name')->get();
         $designations = Designation::query()->withCount('employees')->orderBy('name')->get();
 
         return view('organization.print', [
@@ -47,7 +47,7 @@ class OrganizationController extends Controller
         $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
 
         $branches = Branch::query()
-            ->withCount(['departments', 'employees'])
+            ->withCount('employees')
             ->when(in_array($tab, ['all', 'branches'], true) && $search !== '', fn (Builder $q) => $q->where(fn (Builder $i) => $i->where('name', 'like', $like)->orWhere('code', 'like', $like)))
             ->when(in_array($tab, ['all', 'branches'], true) && $state, fn (Builder $q) => $q->where('is_active', $state === 'active'))
             ->orderBy('name')
@@ -55,11 +55,9 @@ class OrganizationController extends Controller
             ->withQueryString();
 
         $departments = Department::query()
-            ->with('branch:id,name,code')
             ->withCount('employees')
             ->when(in_array($tab, ['all', 'departments'], true) && $search !== '', fn (Builder $q) => $q->where('name', 'like', $like))
             ->when(in_array($tab, ['all', 'departments'], true) && $state, fn (Builder $q) => $q->where('is_active', $state === 'active'))
-            ->when(in_array($tab, ['all', 'departments'], true) && $branchId, fn (Builder $q) => $q->where('branch_id', $branchId))
             ->orderBy('name')
             ->paginate(20, ['*'], 'departments')
             ->withQueryString();
@@ -120,7 +118,7 @@ class OrganizationController extends Controller
     public function storeDepartment(StoreDepartmentRequest $request): RedirectResponse
     {
         $department = Department::query()->create($request->validated());
-        $this->recordAudit($request, 'department.created', $department, ['branch_id' => $department->branch_id]);
+        $this->recordAudit($request, 'department.created', $department);
 
         return redirect()->route('organization.index', ['tab' => 'departments'])
             ->with('status', 'Department created.')

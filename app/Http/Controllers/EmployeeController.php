@@ -1029,9 +1029,7 @@ class EmployeeController extends Controller
     private function availableDepartments(User $user)
     {
         return Department::query()
-            ->whereIn('branch_id', $user->visibleBranchIds())
             ->where('is_active', true)
-            ->with('branch')
             ->orderBy('name')
             ->get();
     }

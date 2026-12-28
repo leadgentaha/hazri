@@ -31,9 +31,7 @@ class StoreShiftRequest extends FormRequest
             'branch_id' => ['required', 'integer', Rule::exists('branches', 'id')->where('is_active', true)],
             'department_id' => [
                 'nullable', 'integer',
-                Rule::exists('departments', 'id')
-                    ->where('branch_id', $branchId)
-                    ->where('is_active', true),
+                Rule::exists('departments', 'id')->where('is_active', true),
             ],
             'code' => [
                 'required', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/',

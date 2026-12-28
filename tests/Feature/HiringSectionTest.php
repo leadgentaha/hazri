@@ -294,11 +294,7 @@ class HiringSectionTest extends TestCase
     private function createOrg(string $code, string $designationName): array
     {
         $branch = Branch::query()->create(['code' => $code, 'name' => "{$code} Branch", 'is_active' => true]);
-        $department = Department::query()->create([
-            'branch_id' => $branch->id,
-            'name' => 'Operations',
-            'is_active' => true,
-        ]);
+        $department = Department::query()->firstOrCreate(['name' => 'Operations'], ['is_active' => true]);
         $designation = Designation::query()->create(['name' => $designationName, 'is_active' => true]);
 
         return [$branch, $department, $designation];

@@ -166,7 +166,7 @@
                     <select name="department_id" class="mt-1 w-full rounded-lg border-slate-300 text-sm">
                         <option value="">No department</option>
                         @foreach ($rehireDepartments as $department)
-                            <option value="{{ $department->id }}" @selected(old('department_id', $employee->department_id) == $department->id)>{{ $department->name }} · {{ $department->branch->name }}</option>
+                            <option value="{{ $department->id }}" @selected(old('department_id', $employee->department_id) == $department->id)>{{ $department->name }}</option>
                         @endforeach
                     </select>
                     @error('department_id') <span class="mt-1 block text-xs text-red-700">{{ $message }}</span> @enderror

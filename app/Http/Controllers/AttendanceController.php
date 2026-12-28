@@ -154,7 +154,7 @@ class AttendanceController extends Controller
             'records' => $recordQuery,
             'unmarkedAssignments' => $unmarkedAssignments,
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
-            'departments' => Department::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
+            'departments' => Department::query()->where('is_active', true)->orderBy('name')->get(),
             'shifts' => $shiftsQuery->with('branch:id,name')->orderBy('name')->get(),
             'statusOptions' => $statusOptions,
             'statusBreakdown' => $statusBreakdown,
@@ -674,7 +674,7 @@ class AttendanceController extends Controller
                 ->paginate(25)
                 ->withQueryString(),
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
-            'departments' => Department::query()->whereIn('branch_id', $branchIds)->with('branch:id,name')->orderBy('name')->get(),
+            'departments' => Department::query()->orderBy('name')->get(),
             'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
             'statusOptions' => AttendanceStatusOption::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('label')->get(),
             'filters' => $filters,

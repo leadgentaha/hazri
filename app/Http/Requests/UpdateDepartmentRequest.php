@@ -24,9 +24,7 @@ class UpdateDepartmentRequest extends FormRequest
         return [
             'name' => [
                 'required', 'string', 'max:255',
-                Rule::unique('departments', 'name')
-                    ->where('branch_id', $department->branch_id)
-                    ->ignore($department->id),
+                Rule::unique('departments', 'name')->ignore($department->id),
             ],
         ];
     }

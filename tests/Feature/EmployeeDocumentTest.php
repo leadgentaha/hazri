@@ -208,11 +208,7 @@ class EmployeeDocumentTest extends TestCase
             'name' => "{$branchCode} Branch",
             'is_active' => true,
         ]);
-        $department = Department::query()->create([
-            'branch_id' => $branch->id,
-            'name' => 'People Operations',
-            'is_active' => true,
-        ]);
+        $department = Department::query()->firstOrCreate(['name' => 'People Operations'], ['is_active' => true]);
         $designation = Designation::query()->create([
             'name' => "{$branchCode} HR Officer",
             'is_active' => true,

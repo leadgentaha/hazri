@@ -49,11 +49,9 @@
         <select id="{{ $drawerId }}-department" name="department_id" data-shift-department {!! $attr('department_id') !!} class="mt-1 block w-full">
             <option value="">All departments in branch</option>
             @foreach ($departments as $department)
-                @if (! $isEdit || $department->branch_id === $shift?->branch_id)
-                    <option value="{{ $department->id }}" data-branch-id="{{ $department->branch_id }}" @selected((int) $selectedDeptId === $department->id)>
-                        {{ $department->name }}@if (! $isEdit) · {{ $department->branch->name }}@endif
+                    <option value="{{ $department->id }}" @selected((int) $selectedDeptId === $department->id)>
+                        {{ $department->name }}
                     </option>
-                @endif
             @endforeach
         </select>
         @if ($showErrors)<x-field-error name="department_id" />@endif

@@ -81,7 +81,6 @@
                                 <th class="px-4 py-2.5">Code</th>
                                 <th class="px-4 py-2.5">Branch</th>
                                 <th class="px-4 py-2.5">Contact</th>
-                                <th class="px-4 py-2.5 text-right">Departments</th>
                                 <th class="px-4 py-2.5 text-right">Employees</th>
                                 <th class="px-4 py-2.5">Status</th>
                                 <th class="px-4 py-2.5 text-right"><span class="sr-only">Actions</span></th>
@@ -96,7 +95,6 @@
                                         {{ $branch->phone ?: '—' }}
                                         @if ($branch->address)<span class="block max-w-xs truncate">{{ $branch->address }}</span>@endif
                                     </td>
-                                    <td class="px-4 py-3 text-right tabular">{{ $branch->departments_count }}</td>
                                     <td class="px-4 py-3 text-right tabular">{{ $branch->employees_count }}</td>
                                     <td class="px-4 py-3"><x-stamp :status="$branch->is_active ? 'active' : 'neutral'">{{ $branch->is_active ? 'Active' : 'Inactive' }}</x-stamp></td>
                                     <td class="whitespace-nowrap px-4 py-3 text-right">
@@ -134,7 +132,6 @@
                         <thead class="border-b border-rule bg-slate-50 text-xs font-semibold uppercase tracking-wide text-ink-soft">
                             <tr>
                                 <th class="px-4 py-2.5">Department</th>
-                                <th class="px-4 py-2.5">Branch</th>
                                 <th class="px-4 py-2.5 text-right">Employees</th>
                                 <th class="px-4 py-2.5">Status</th>
                                 <th class="px-4 py-2.5 text-right"><span class="sr-only">Actions</span></th>
@@ -144,7 +141,6 @@
                             @forelse ($departments as $department)
                                 <tr class="hover:bg-hazri-50/40">
                                     <td class="px-4 py-3 font-semibold text-ink">{{ $department->name }}</td>
-                                    <td class="px-4 py-3 text-ink-soft">{{ $department->branch?->name }}</td>
                                     <td class="px-4 py-3 text-right tabular">{{ $department->employees_count }}</td>
                                     <td class="px-4 py-3"><x-stamp :status="$department->is_active ? 'active' : 'neutral'">{{ $department->is_active ? 'Active' : 'Inactive' }}</x-stamp></td>
                                     <td class="whitespace-nowrap px-4 py-3 text-right">
@@ -152,8 +148,7 @@
                                             <button type="button" class="btn btn-quiet px-2.5 py-1 text-xs"
                                                 data-org-edit="department"
                                                 data-action="{{ route('organization.departments.update', $department) }}"
-                                                data-name="{{ $department->name }}"
-                                                data-branch="{{ $department->branch?->name }}">Edit</button>
+                                                data-name="{{ $department->name }}">Edit</button>
                                             <form method="POST" action="{{ route('organization.departments.status', $department) }}"
                                                 data-confirm="{{ $department->is_active ? 'Deactivate' : 'Activate' }} department {{ $department->name }}?">
                                                 @csrf @method('PATCH')
@@ -246,13 +241,6 @@
                 <button type="button" data-dialog-close class="rounded p-1 text-ink-soft hover:bg-paper hover:text-ink" aria-label="Close"><svg class="size-5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
             </header>
             <div class="flex-1 space-y-4 overflow-y-auto px-5 py-5">
-                <div>
-                    <label for="nd-branch" class="text-sm font-medium">Branch</label>
-                    <select id="nd-branch" name="branch_id" required class="mt-1 w-full text-sm">
-                        <option value="">Select a branch</option>
-                        @foreach ($activeBranches as $branch)<option value="{{ $branch->id }}">{{ $branch->name }} ({{ $branch->code }})</option>@endforeach
-                    </select>
-                </div>
                 <div><label for="nd-name" class="text-sm font-medium">Department name</label><input id="nd-name" name="name" required maxlength="255" class="mt-1 w-full text-sm"></div>
             </div>
             <footer class="flex justify-end gap-2 border-t border-rule px-5 py-4">

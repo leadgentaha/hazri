@@ -400,7 +400,7 @@ class PayrollCalculationTest extends TestCase
         ]);
         $make('MAIN-004', ['status' => 'inactive']);
         $other = Branch::query()->create(['code' => 'SOUTH', 'name' => 'South Branch', 'is_active' => true]);
-        $make('SOUTH-001', ['branch_id' => $other->id, 'department_id' => Department::query()->create(['branch_id' => $other->id, 'name' => 'Sales', 'is_active' => true])->id]);
+        $make('SOUTH-001', ['branch_id' => $other->id, 'department_id' => Department::query()->firstOrCreate(['name' => 'Sales'], ['is_active' => true])->id]);
 
         $this->actingAs($this->officer)->post(route('payroll.runs.store'), [
             'branch_id' => $this->branch->id, 'period_starts_on' => '2026-12-01', 'period_ends_on' => '2026-12-31',
@@ -561,7 +561,7 @@ class PayrollCalculationTest extends TestCase
             'employment_type' => 'Full-time',
             'status' => 'active',
             'branch_id' => $other->id,
-            'department_id' => Department::query()->create(['branch_id' => $other->id, 'name' => 'Sales', 'is_active' => true])->id,
+            'department_id' => Department::query()->firstOrCreate(['name' => 'Sales'], ['is_active' => true])->id,
             'designation_id' => Designation::query()->firstOrFail()->id,
         ]);
 
@@ -614,7 +614,7 @@ class PayrollCalculationTest extends TestCase
     private function buildDecemberScenario(): void
     {
         $this->branch = Branch::query()->create(['code' => 'MAIN', 'name' => 'Main Branch', 'is_active' => true]);
-        $department = Department::query()->create(['branch_id' => $this->branch->id, 'name' => 'Operations', 'is_active' => true]);
+        $department = Department::query()->firstOrCreate(['name' => 'Operations'], ['is_active' => true]);
         $designation = Designation::query()->create(['name' => 'Officer', 'is_active' => true]);
         $this->employee = Employee::query()->create([
             'employee_code' => 'MAIN-001',

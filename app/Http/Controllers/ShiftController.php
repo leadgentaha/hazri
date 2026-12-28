@@ -961,9 +961,7 @@ class ShiftController extends Controller
     private function visibleDepartments(array $branchIds): Collection
     {
         return Department::query()
-            ->whereIn('branch_id', $branchIds)
             ->where('is_active', true)
-            ->with('branch:id,name')
             ->orderBy('name')
             ->get();
     }
@@ -1006,12 +1004,11 @@ class ShiftController extends Controller
 
         $valid = Department::query()
             ->whereKey($departmentId)
-            ->where('branch_id', $branchId)
             ->where('is_active', true)
             ->exists();
         if (! $valid) {
             throw ValidationException::withMessages([
-                'department_id' => 'Choose an active department belonging to the selected branch.',
+                'department_id' => 'Choose an active department.',
             ]);
         }
     }

@@ -18,10 +18,9 @@ class StoreDepartmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'branch_id' => ['required', 'integer', Rule::exists('branches', 'id')->where('is_active', true)],
             'name' => [
                 'required', 'string', 'max:255',
-                Rule::unique('departments', 'name')->where('branch_id', (int) $this->input('branch_id')),
+                Rule::unique('departments', 'name'),
             ],
         ];
     }

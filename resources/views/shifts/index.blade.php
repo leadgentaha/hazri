@@ -73,7 +73,7 @@
                     <select id="filter-department" name="department_id" class="max-w-52 text-sm">
                         <option value="">All departments</option>
                         @foreach ($departments as $department)
-                            <option value="{{ $department->id }}" @selected($filters['department_id'] === $department->id)>{{ $department->name }} · {{ $department->branch->name }}</option>
+                            <option value="{{ $department->id }}" @selected($filters['department_id'] === $department->id)>{{ $department->name }}</option>
                         @endforeach
                     </select>
                 </div>

@@ -103,8 +103,8 @@
                                 class="mt-1 block w-full rounded-lg border-slate-300 text-sm">
                                 <option value="">Not assigned</option>
                                 @foreach ($departments as $department)
-                                    <option value="{{ $department->id }}" data-branch="{{ $department->branch_id }}" @selected((int) $candOld('department_id') === $department->id)>
-                                        {{ $department->branch->name }} · {{ $department->name }}
+                                    <option value="{{ $department->id }}" @selected((int) $candOld('department_id') === $department->id)>
+                                        {{ $department->name }}
                                     </option>
                                 @endforeach
                             </select>
@@ -239,8 +239,8 @@
                                 class="mt-1 block w-full rounded-lg border-slate-300 text-sm">
                                 <option value="">Any department</option>
                                 @foreach ($departments as $department)
-                                    <option value="{{ $department->id }}" data-branch="{{ $department->branch_id }}" @selected((int) $budgetOld('department_id') === $department->id)>
-                                        {{ $department->branch->name }} · {{ $department->name }}
+                                    <option value="{{ $department->id }}" @selected((int) $budgetOld('department_id') === $department->id)>
+                                        {{ $department->name }}
                                     </option>
                                 @endforeach
                             </select>

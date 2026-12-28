@@ -84,11 +84,7 @@ class DashboardAnalyticsTest extends TestCase
     private function createBranch(string $code): array
     {
         $branch = Branch::query()->create(['code' => $code, 'name' => "{$code} Branch", 'is_active' => true]);
-        $department = Department::query()->create([
-            'branch_id' => $branch->id,
-            'name' => 'Operations',
-            'is_active' => true,
-        ]);
+        $department = Department::query()->firstOrCreate(['name' => 'Operations'], ['is_active' => true]);
         $designation = Designation::query()->create(['name' => "{$code} Officer", 'is_active' => true]);
         $employee = Employee::query()->create([
             'employee_code' => "{$code}-001",

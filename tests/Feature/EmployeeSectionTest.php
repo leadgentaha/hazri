@@ -30,7 +30,7 @@ class EmployeeSectionTest extends TestCase
         $admin->assignRole('hr-admin');
 
         $branch = Branch::query()->create(['code' => 'LHR', 'name' => 'Lahore', 'is_active' => true]);
-        $dept = Department::query()->create(['branch_id' => $branch->id, 'name' => 'Operations', 'is_active' => true]);
+        $dept = Department::query()->firstOrCreate(['name' => 'Operations'], ['is_active' => true]);
         $lead = Designation::query()->create(['name' => 'Shift Lead', 'is_active' => true]);
         $clerk = Designation::query()->create(['name' => 'Clerk', 'is_active' => true]);
 

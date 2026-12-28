@@ -97,10 +97,9 @@ class EmployeeImportController extends Controller
                 ->get(['id', 'code'])
                 ->keyBy(fn (Branch $branch): string => strtoupper($branch->code));
             $departments = Department::query()
-                ->whereIn('branch_id', $branches->pluck('id'))
                 ->where('is_active', true)
-                ->get(['id', 'branch_id', 'name'])
-                ->keyBy(fn (Department $department): string => $department->branch_id.':'.mb_strtolower(trim($department->name)));
+                ->get(['id', 'name'])
+                ->keyBy(fn (Department $department): string => mb_strtolower(trim($department->name)));
             $designations = Designation::query()
                 ->where('is_active', true)
                 ->get(['id', 'name'])
@@ -187,10 +186,10 @@ class EmployeeImportController extends Controller
                 }
 
                 $department = null;
-                if ($branch && $data['department'] !== '') {
-                    $department = $departments->get($branch->id.':'.mb_strtolower($data['department']));
+                if ($data['department'] !== '') {
+                    $department = $departments->get(mb_strtolower($data['department']));
                     if (! $department) {
-                        $messages[] = 'Department was not found as an active department in this branch.';
+                        $messages[] = 'Department was not found as an active department.';
                     }
                 }
 
@@ -315,18 +314,17 @@ class EmployeeImportController extends Controller
                 'A branch from this preview is no longer active. Create a new preview.',
             );
             $departmentIds = array_values(array_unique(array_filter(array_column($employeeData, 'department_id'))));
-            $activeDepartments = Department::query()
+            $activeDepartmentIds = Department::query()
                 ->whereIn('id', $departmentIds)
                 ->where('is_active', true)
                 ->lockForUpdate()
-                ->get(['id', 'branch_id'])
-                ->keyBy('id');
-            foreach ($employeeData as $data) {
-                if ($data['department_id'] !== null
-                    && $activeDepartments->get($data['department_id'])?->branch_id !== $data['branch_id']) {
-                    abort(409, 'A department from this preview is no longer available for its branch.');
-                }
-            }
+                ->pluck('id')
+                ->all();
+            abort_unless(
+                count($activeDepartmentIds) === count($departmentIds),
+                409,
+                'A department from this preview is no longer active. Create a new preview.',
+            );
             $designationIds = array_values(array_unique(array_column($employeeData, 'designation_id')));
             $activeDesignationIds = Designation::query()
                 ->whereIn('id', $designationIds)

@@ -78,7 +78,7 @@
                 <label for="rep-dept" class="text-xs font-medium text-ink-soft">Department</label>
                 <select id="rep-dept" name="department_id" class="mt-1 block w-full text-sm">
                     <option value="">All departments</option>
-                    @foreach ($departments as $department)<option value="{{ $department->id }}" @selected(($filters['department_id'] ?? '') == $department->id)>{{ $department->branch->name }} · {{ $department->name }}</option>@endforeach
+                    @foreach ($departments as $department)<option value="{{ $department->id }}" @selected(($filters['department_id'] ?? '') == $department->id)>{{ $department->name }}</option>@endforeach
                 </select>
             </div>
             <div>

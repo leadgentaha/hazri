@@ -80,7 +80,7 @@ class BiometricDeviceTest extends TestCase
     {
         $branch = Branch::query()->create(['code' => 'LHR', 'name' => 'Lahore HQ', 'is_active' => true]);
         $otherBranch = Branch::query()->create(['code' => 'KHI', 'name' => 'Karachi', 'is_active' => true]);
-        $dept = Department::query()->create(['branch_id' => $branch->id, 'name' => 'Ops', 'is_active' => true]);
+        $dept = Department::query()->firstOrCreate(['name' => 'Ops'], ['is_active' => true]);
         $desig = Designation::query()->create(['name' => 'Officer', 'is_active' => true]);
 
         $emp1 = Employee::query()->create([

@@ -77,12 +77,11 @@ class DashboardController extends Controller
                 ->whereIn('employees.branch_id', $branchIds)
                 ->whereNull('employees.archived_at')
                 ->leftJoin('departments', 'departments.id', '=', 'employees.department_id')
-                ->leftJoin('branches as department_branches', 'department_branches.id', '=', 'departments.branch_id')
-                ->selectRaw('departments.name as department_name, department_branches.name as branch_name, COUNT(employees.id) as total')
-                ->groupBy('departments.id', 'departments.name', 'department_branches.name')
+                ->selectRaw('departments.name as department_name, COUNT(employees.id) as total')
+                ->groupBy('departments.id', 'departments.name')
                 ->get()
                 ->map(function ($row) {
-                    $row->label = $row->department_name === null ? 'Unassigned' : $row->branch_name.' · '.$row->department_name;
+                    $row->label = $row->department_name === null ? 'Unassigned' : $row->department_name;
 
                     return $row;
                 })

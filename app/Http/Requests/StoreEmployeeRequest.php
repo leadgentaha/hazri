@@ -47,9 +47,7 @@ class StoreEmployeeRequest extends FormRequest
             'branch_id' => ['required', 'integer', Rule::exists('branches', 'id')->where('is_active', true)],
             'department_id' => [
                 'nullable', 'integer',
-                Rule::exists('departments', 'id')
-                    ->where('branch_id', (int) $this->input('branch_id'))
-                    ->where('is_active', true),
+                Rule::exists('departments', 'id')->where('is_active', true),
             ],
             'designation_id' => [
                 'required', 'integer',

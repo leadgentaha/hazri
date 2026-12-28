@@ -115,7 +115,7 @@
                         <select name="department_id" data-department-select {!! $editField('department_id') !!} class="mt-1 block w-full rounded-lg border-slate-300 text-sm">
                             <option value="">Not assigned</option>
                             @foreach ($departments as $department)
-                                <option value="{{ $department->id }}" data-branch="{{ $department->branch_id }}" @selected((int) $editOld('department_id', $candidate->department_id) === $department->id)>{{ $department->branch->name }} · {{ $department->name }}</option>
+                                <option value="{{ $department->id }}" @selected((int) $editOld('department_id', $candidate->department_id) === $department->id)>{{ $department->name }}</option>
                             @endforeach
                         </select>
                         <x-field-error name="department_id" bag="candidateEdit" />

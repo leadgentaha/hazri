@@ -109,7 +109,7 @@
                 <select id="filter-department" name="department_id" class="max-w-44 rounded-lg border-slate-300 text-sm">
                     <option value="">All departments</option>
                     @foreach ($departments as $department)
-                        <option value="{{ $department->id }}" @selected((int) ($filters['department_id'] ?? 0) === $department->id)>{{ $department->name }} · {{ $department->branch->name }}</option>
+                        <option value="{{ $department->id }}" @selected((int) ($filters['department_id'] ?? 0) === $department->id)>{{ $department->name }}</option>
                     @endforeach
                 </select>
             </div>
@@ -371,7 +371,7 @@
                             <select id="drawer-department" name="department_id" {!! $field('department_id') !!} class="mt-1 w-full rounded-lg border-slate-300 text-sm">
                                 <option value="">No department</option>
                                 @foreach ($departments as $department)
-                                    <option value="{{ $department->id }}" @selected((int) old('department_id') === $department->id)>{{ $department->name }} · {{ $department->branch->name }}</option>
+                                    <option value="{{ $department->id }}" @selected((int) old('department_id') === $department->id)>{{ $department->name }}</option>
                                 @endforeach
                             </select>
                             <x-field-error name="department_id" />

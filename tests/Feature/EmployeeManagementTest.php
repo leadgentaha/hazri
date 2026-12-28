@@ -46,7 +46,6 @@ class EmployeeManagementTest extends TestCase
 
         $this->actingAs($admin)
             ->post(route('organization.departments.store'), [
-                'branch_id' => $branch->id,
                 'name' => 'People Operations',
             ])
             ->assertRedirect();
@@ -56,7 +55,6 @@ class EmployeeManagementTest extends TestCase
             ->assertRedirect();
 
         $this->assertDatabaseHas('departments', [
-            'branch_id' => $branch->id,
             'name' => 'People Operations',
         ]);
         $this->assertDatabaseHas('designations', ['name' => 'HR Officer']);
@@ -145,24 +143,24 @@ class EmployeeManagementTest extends TestCase
     {
         $hrAdmin = $this->createHrAdmin();
         $organization = $this->createOrganization();
-        $otherBranch = Branch::query()->create([
-            'code' => 'SOUTH',
-            'name' => 'South Branch',
-            'is_active' => true,
-        ]);
-        $otherDepartment = Department::query()->create([
-            'branch_id' => $otherBranch->id,
-            'name' => 'Sales',
-            'is_active' => true,
+        $inactiveDepartment = Department::query()->create([
+            'name' => 'Archived Sales',
+            'is_active' => false,
         ]);
 
         $data = $this->employeeData($organization);
-        $data['department_id'] = $otherDepartment->id;
+        $data['department_id'] = $inactiveDepartment->id;
 
         $this->actingAs($hrAdmin)->post(route('employees.store'), $data)
             ->assertSessionHasErrors('department_id');
 
         $this->assertDatabaseCount('employees', 0);
+
+        $globalDepartment = Department::query()->firstOrCreate(['name' => 'Sales'], ['is_active' => true]);
+        $data['department_id'] = $globalDepartment->id;
+        $this->actingAs($hrAdmin)->post(route('employees.store'), $data)
+            ->assertRedirect();
+        $this->assertDatabaseCount('employees', 1);
     }
 
     public function test_branch_scoped_user_only_sees_employees_in_assigned_branches(): void
@@ -301,11 +299,7 @@ class EmployeeManagementTest extends TestCase
         $hrAdmin = $this->createHrAdmin();
         $first = $this->createOrganization('NORTH');
         $second = $this->createOrganization('SOUTH');
-        $secondDepartment = Department::query()->create([
-            'branch_id' => $second['branch']->id,
-            'name' => 'Sales',
-            'is_active' => true,
-        ]);
+        $secondDepartment = Department::query()->firstOrCreate(['name' => 'Sales'], ['is_active' => true]);
 
         $this->actingAs($hrAdmin)
             ->patch(route('organization.branches.update', $second['branch']), [
@@ -597,11 +591,7 @@ class EmployeeManagementTest extends TestCase
             'name' => "{$code} Branch",
             'is_active' => true,
         ]);
-        $department = Department::query()->create([
-            'branch_id' => $branch->id,
-            'name' => 'People Operations',
-            'is_active' => true,
-        ]);
+        $department = Department::query()->firstOrCreate(['name' => 'People Operations'], ['is_active' => true]);
         $designation = Designation::query()->create([
             'name' => "{$code} HR Officer",
             'is_active' => true,

@@ -196,7 +196,7 @@ class PayrollController extends Controller
             'totals' => $totals,
             'checks' => $this->runChecks($index),
             'steps' => $this->workflowSteps($run),
-            'departments' => Department::query()->where('branch_id', $run->branch_id)->orderBy('name')->get(['id', 'name']),
+            'departments' => Department::query()->orderBy('name')->get(['id', 'name']),
             'eligible' => $run->status === 'draft' && $request->user()->can('payroll.create')
                 ? $this->eligibleEmployeesWithSalaryFlag($request, $run)
                 : collect(),

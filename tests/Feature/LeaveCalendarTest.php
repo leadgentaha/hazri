@@ -25,7 +25,7 @@ class LeaveCalendarTest extends TestCase
         $branches = [];
         foreach (['NORTH', 'SOUTH'] as $code) {
             $branch = Branch::query()->create(['code' => $code, 'name' => "{$code} Branch", 'is_active' => true]);
-            $department = Department::query()->create(['branch_id' => $branch->id, 'name' => 'Ops', 'is_active' => true]);
+            $department = Department::query()->firstOrCreate(['name' => 'Ops'], ['is_active' => true]);
             $designation = Designation::query()->create(['name' => "{$code} Officer", 'is_active' => true]);
             $employee = Employee::query()->create([
                 'employee_code' => "{$code}-001", 'full_name' => "{$code} Person", 'joining_date' => '2024-01-15',

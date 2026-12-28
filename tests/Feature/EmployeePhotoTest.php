@@ -102,11 +102,7 @@ class EmployeePhotoTest extends TestCase
             'name' => 'North Branch',
             'is_active' => true,
         ]);
-        $department = Department::query()->create([
-            'branch_id' => $branch->id,
-            'name' => 'People Operations',
-            'is_active' => true,
-        ]);
+        $department = Department::query()->firstOrCreate(['name' => 'People Operations'], ['is_active' => true]);
         $designation = Designation::query()->create([
             'name' => 'HR Officer',
             'is_active' => true,

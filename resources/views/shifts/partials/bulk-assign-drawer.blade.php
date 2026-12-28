@@ -60,7 +60,7 @@
                         <select data-shift-picker-dept aria-label="Filter employees by department" class="w-full text-xs">
                             <option value="">All departments</option>
                             @foreach ($departments as $department)
-                                <option value="{{ $department->id }}" data-branch-id="{{ $department->branch_id }}">{{ $department->name }}</option>
+                                <option value="{{ $department->id }}">{{ $department->name }}</option>
                             @endforeach
                         </select>
                     </div>

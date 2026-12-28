@@ -116,7 +116,7 @@ class AttendanceSectionTest extends TestCase
     private function setupBranchAndEmployee(string $code): array
     {
         $branch = Branch::query()->create(['code' => $code, 'name' => "{$code} Branch", 'is_active' => true]);
-        $dept = Department::query()->create(['branch_id' => $branch->id, 'name' => 'Ops', 'is_active' => true]);
+        $dept = Department::query()->firstOrCreate(['name' => 'Ops'], ['is_active' => true]);
         $desig = Designation::query()->firstOrCreate(['name' => 'Staff'], ['is_active' => true]);
         $emp = Employee::query()->create([
             'employee_code' => "{$code}-001",

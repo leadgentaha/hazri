@@ -139,7 +139,7 @@
                     <select id="department" name="department_id" {!! $field('department_id') !!} class="w-full rounded-lg border-slate-300 text-sm">
                         <option value="">No department</option>
                         @foreach ($departments as $department)
-                            <option value="{{ $department->id }}" @selected(old('department_id', $employee->department_id) == $department->id)>{{ $department->name }} · {{ $department->branch->name }}</option>
+                            <option value="{{ $department->id }}" @selected(old('department_id', $employee->department_id) == $department->id)>{{ $department->name }}</option>
                         @endforeach
                     </select>
                     <x-field-error name="department_id" />
