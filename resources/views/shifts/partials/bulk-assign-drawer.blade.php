@@ -26,10 +26,10 @@
                     <select id="bulk-shift-id" name="shift_id" required data-shift-picker-target class="mt-1 block w-full text-sm">
                         @foreach ($activeShifts as $shift)
                             <option value="{{ $shift->id }}"
-                                data-branch-id="{{ $shift->branch_id }}"
+                                data-branch-id="{{ $shift->branch_id ?? '' }}"
                                 data-department-id="{{ $shift->department_id ?? '' }}"
                                 @selected((int) old('shift_id') === $shift->id)>
-                                {{ $shift->name }} ({{ $shift->code }}) · {{ $shift->branch->name }}@if ($shift->department) · {{ $shift->department->name }}@endif
+                                {{ $shift->name }} ({{ $shift->code }}) · {{ $shift->branchLabel() }}@if ($shift->department) · {{ $shift->department->name }}@endif
                             </option>
                         @endforeach
                     </select>

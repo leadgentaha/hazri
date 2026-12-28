@@ -569,4 +569,48 @@ class BiometricDeviceTest extends TestCase
             ->assertOk()
             ->assertJsonPath('summary.attendance_created', 1);
     }
+
+    public function test_ingest_accepts_over_ten_thousand_punches_and_empty_filtered_batch(): void
+    {
+        $branch = Branch::query()->create(['code' => 'GT', 'name' => 'Garden Town', 'is_active' => true]);
+        $user = User::factory()->create();
+        $user->assignRole('super-admin');
+        $user->branches()->attach($branch);
+
+        $device = BiometricDevice::query()->create([
+            'branch_id' => $branch->id,
+            'name' => 'ZKTeco K50',
+            'ip_address' => '192.168.60.161',
+            'port' => 4370,
+            'protocol' => 'tcp',
+            'is_active' => true,
+            'auto_create_attendance' => false,
+        ]);
+
+        // Empty batch after client-side pre-2026-12-01 filtering should succeed
+        $this->actingAs($user)
+            ->postJson(route('attendance.devices.ingest', $device), [
+                'serial_number' => 'K50-SERIAL-1',
+                'punches' => [],
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        // Payload > 10,000 items (e.g. 10,005 items from an older cached bridge) should also pass validation
+        $punches = [];
+        for ($i = 0; $i < 10005; $i++) {
+            $punches[] = [
+                'device_user_id' => '9999',
+                'punched_at' => '2026-11-01 09:00:00',
+            ];
+        }
+
+        $this->actingAs($user)
+            ->postJson(route('attendance.devices.ingest', $device), [
+                'serial_number' => 'K50-SERIAL-1',
+                'punches' => $punches,
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+    }
 }

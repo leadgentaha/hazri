@@ -162,7 +162,7 @@
                                             <span class="rounded bg-hazri-50 px-1.5 py-0.5 text-[11px] font-semibold text-hazri-800">Overnight</span>
                                         @endif
                                     </div>
-                                    <p class="mt-0.5 text-xs text-ink-soft">{{ $shift->branch->name }} · {{ $shift->department?->name ?? 'All departments' }}</p>
+                                    <p class="mt-0.5 text-xs text-ink-soft">{{ $shift->branchLabel() }} · {{ $shift->department?->name ?? 'All departments' }}</p>
                                 </td>
                                 <td class="px-4 py-3 max-md:col-span-2 max-md:p-0">
                                     <p class="font-medium tabular text-ink">{{ $shift->timingLabel() }} <span class="font-normal text-ink-soft">· {{ $shift->formattedNetHours() }} net</span></p>
@@ -275,7 +275,7 @@
                     <header class="flex items-center justify-between border-b border-rule px-5 py-4">
                         <div>
                             <h2 id="edit-shift-title-{{ $shift->id }}" class="text-base font-semibold">Edit {{ $shift->name }}</h2>
-                            <p class="text-xs text-ink-soft">{{ $shift->code }} · {{ $shift->branch->name }}</p>
+                            <p class="text-xs text-ink-soft">{{ $shift->code }} · {{ $shift->branchLabel() }}</p>
                         </div>
                         <button type="button" data-dialog-close class="rounded p-1 text-ink-soft hover:bg-paper hover:text-ink" aria-label="Close">
                             <svg aria-hidden="true" class="size-5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>

@@ -144,7 +144,7 @@ class AttendanceController extends Controller
                 ->where(fn (Builder $end) => $end->whereNull('effective_until')->orWhereDate('effective_until', '>=', $date)))
             ->count();
 
-        $shiftsQuery = Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true);
+        $shiftsQuery = Shift::query()->forBranches($branchIds)->where('is_active', true);
         $shiftsCount = (clone $shiftsQuery)->count();
 
         return view('attendance.index', [
@@ -333,7 +333,7 @@ class AttendanceController extends Controller
             ->whereNull('archived_at')
             ->firstOrFail();
         $shift = Shift::query()
-            ->whereIn('branch_id', $request->user()->visibleBranchIds())
+            ->forBranches($request->user()->visibleBranchIds())
             ->where('is_active', true)
             ->findOrFail($data['shift_id']);
         $this->ensureApplicableShift($employee, $shift, $data['work_date']);
@@ -349,7 +349,7 @@ class AttendanceController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
             $shift = Shift::query()
-                ->whereIn('branch_id', $request->user()->visibleBranchIds())
+                ->forBranches($request->user()->visibleBranchIds())
                 ->where('is_active', true)
                 ->lockForUpdate()
                 ->findOrFail($shift->id);
@@ -413,7 +413,7 @@ class AttendanceController extends Controller
             $saved = DB::transaction(function () use ($request, $data, $employeeId, $shiftId): bool {
                 $employee = Employee::query()->visibleTo($request->user())->whereKey($employeeId)
                     ->where('status', 'active')->whereNull('archived_at')->lockForUpdate()->first();
-                $shift = Shift::query()->whereIn('branch_id', $request->user()->visibleBranchIds())
+                $shift = Shift::query()->forBranches($request->user()->visibleBranchIds())
                     ->where('is_active', true)->lockForUpdate()->find($shiftId);
                 if (! $employee || ! $shift) {
                     return false;
@@ -422,7 +422,7 @@ class AttendanceController extends Controller
                     ->where('is_active', true)
                     ->where(fn (Builder $q) => $q->whereRaw('LOWER(code) = ?', ['present'])->orWhereRaw('LOWER(label) = ?', ['present']))
                     ->first();
-                $assigned = $shift->branch_id === $employee->branch_id
+                $assigned = ($shift->branch_id === null || $shift->branch_id === $employee->branch_id)
                     && ($shift->department_id === null || $shift->department_id === $employee->department_id)
                     && EmployeeShiftAssignment::query()->where('employee_id', $employee->id)->where('shift_id', $shift->id)
                         ->whereDate('effective_from', '<=', $data['work_date'])
@@ -675,7 +675,7 @@ class AttendanceController extends Controller
                 ->withQueryString(),
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
             'departments' => Department::query()->orderBy('name')->get(),
-            'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
+            'shifts' => Shift::query()->forBranches($branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
             'statusOptions' => AttendanceStatusOption::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('label')->get(),
             'filters' => $filters,
         ]);
@@ -1107,7 +1107,7 @@ class AttendanceController extends Controller
             $employee->status === 'active'
                 && $employee->archived_at === null
                 && $shift->is_active
-                && $shift->branch_id === $employee->branch_id
+                && ($shift->branch_id === null || $shift->branch_id === $employee->branch_id)
                 && ($shift->department_id === null || $shift->department_id === $employee->department_id)
                 && EmployeeShiftAssignment::query()
                     ->where('employee_id', $employee->id)

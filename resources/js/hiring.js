@@ -23,7 +23,7 @@ function wireBranchDepartmentScope(root = document) {
                     option.disabled = false;
                     return;
                 }
-                const matches = !branchId || option.dataset.branch === branchId;
+                const matches = !option.dataset.branch || !branchId || option.dataset.branch === branchId;
                 option.hidden = !matches;
                 option.disabled = !matches;
                 if (matches && option.value === deptSelect.value) {

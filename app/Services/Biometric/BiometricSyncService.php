@@ -166,7 +166,7 @@ class BiometricSyncService
             ->groupBy(fn (BiometricAttendanceLog $log) => $log->employee_id.'|'.$log->punched_at->format('Y-m-d'));
 
         $fallbackShift = $device->defaultShift
-            ?? Shift::query()->where('branch_id', $device->branch_id)->where('is_active', true)->orderBy('id')->first();
+            ?? Shift::query()->forBranches([$device->branch_id])->where('is_active', true)->orderByRaw('branch_id is null')->orderBy('id')->first();
 
         $created = 0;
         $updated = 0;

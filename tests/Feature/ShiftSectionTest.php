@@ -216,6 +216,48 @@ class ShiftSectionTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_central_shift_can_be_created_and_assigned_to_employees_across_all_branches(): void
+    {
+        $orgA = $this->createOrganization('LHR');
+        $orgB = $this->createOrganization('KHI');
+
+        $user = $this->userWithRole('super-admin', $orgA['branch']);
+        $user->branches()->attach($orgB['branch']);
+
+        $this->actingAs($user)
+            ->post(route('shifts.store'), [
+                'branch_id' => '',
+                'department_id' => '',
+                'code' => 'CENTRAL-DAY',
+                'name' => 'Central Day Shift',
+                'starts_at' => '09:00',
+                'ends_at' => '18:00',
+                'ends_next_day' => '0',
+                'grace_period_minutes' => '15',
+            ])
+            ->assertRedirect(route('shifts.index'));
+
+        $centralShift = Shift::query()->where('code', 'CENTRAL-DAY')->firstOrFail();
+        $this->assertNull($centralShift->branch_id);
+
+        $this->actingAs($user)
+            ->post(route('shifts.assignments.bulk'), [
+                'shift_id' => $centralShift->id,
+                'employee_ids' => [$orgA['employee']->id, $orgB['employee']->id],
+                'effective_from' => '2026-12-01',
+            ])
+            ->assertRedirect(route('shifts.assignments'));
+
+        $this->assertDatabaseHas('employee_shift_assignments', [
+            'employee_id' => $orgA['employee']->id,
+            'shift_id' => $centralShift->id,
+        ]);
+        $this->assertDatabaseHas('employee_shift_assignments', [
+            'employee_id' => $orgB['employee']->id,
+            'shift_id' => $centralShift->id,
+        ]);
+    }
+
     /**
      * @return array{branch: Branch, department: Department, designation: Designation, employee: Employee}
      */

@@ -75,37 +75,9 @@ document.querySelectorAll('form[data-shift-form]').forEach((form) => {
         summary.textContent = parts.join(' · ');
     };
 
-    const filterDepartments = () => {
-        if (!branchSelect || !deptSelect) {
-            return;
-        }
-        const branchId = branchSelect.value;
-        let selectedStillValid = false;
-        [...deptSelect.options].forEach((option) => {
-            if (!option.value) {
-                option.hidden = false;
-                return;
-            }
-            const matches = option.dataset.branchId === branchId;
-            option.hidden = !matches;
-            if (matches && option.selected) {
-                selectedStillValid = true;
-            }
-        });
-        if (!selectedStillValid && deptSelect.value !== '') {
-            deptSelect.value = '';
-        }
-    };
-
     form.addEventListener('input', updateSummary);
-    form.addEventListener('change', (event) => {
-        if (event.target === branchSelect) {
-            filterDepartments();
-        }
-        updateSummary();
-    });
+    form.addEventListener('change', updateSummary);
 
-    filterDepartments();
     updateSummary();
 });
 
@@ -143,7 +115,13 @@ document.querySelectorAll('form[data-shift-bulk-picker]').forEach((form) => {
         const term = (searchInput?.value || '').trim().toLowerCase();
 
         if (scopeLabel && selectedOption) {
-            scopeLabel.textContent = shiftDept ? 'Filtered to shift branch & dept' : 'Filtered to shift branch';
+            if (!shiftBranch && !shiftDept) {
+                scopeLabel.textContent = 'All branches · all departments';
+            } else if (!shiftBranch) {
+                scopeLabel.textContent = 'All branches · filtered to department';
+            } else {
+                scopeLabel.textContent = shiftDept ? 'Filtered to shift branch & dept' : 'Filtered to shift branch';
+            }
         }
 
         let visibleCount = 0;
@@ -191,28 +169,8 @@ document.querySelectorAll('form[data-shift-bulk-picker]').forEach((form) => {
         }
     };
 
-    const filterDeptOptions = () => {
-        if (!branchFilter || !deptFilter) {
-            return;
-        }
-        const branchId = branchFilter.value;
-        [...deptFilter.options].forEach((option) => {
-            if (!option.value) {
-                option.hidden = false;
-                return;
-            }
-            option.hidden = branchId !== '' && option.dataset.branchId !== branchId;
-        });
-        if (deptFilter.selectedOptions[0]?.hidden) {
-            deptFilter.value = '';
-        }
-    };
-
     shiftSelect?.addEventListener('change', filterRows);
-    branchFilter?.addEventListener('change', () => {
-        filterDeptOptions();
-        filterRows();
-    });
+    branchFilter?.addEventListener('change', filterRows);
     deptFilter?.addEventListener('change', filterRows);
     searchInput?.addEventListener('input', () => window.setTimeout(filterRows, 0));
 

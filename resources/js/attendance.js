@@ -186,14 +186,33 @@ if (bridgeStatusEl) {
                 const bData = await bRes.json().catch(() => ({}));
                 if (!bRes.ok || !bData.ok) throw new Error(bData.message || 'Could not pull from ZKTeco device via PC Bridge.');
 
-                const iRes = await fetch(btn.dataset.ingestUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
-                    body: JSON.stringify({ serial_number: bData.serial_number, punches: bData.punches || [] }),
-                });
-                const iData = await iRes.json().catch(() => ({}));
-                if (!iRes.ok || !iData.ok) throw new Error(iData.message || 'Failed to save punches to Hazri.');
-                showFeedback(id, iData.message, true);
+                const filteredPunches = (bData.punches || []).filter((p) => String(p.punched_at || '') >= '2026-12-01');
+                const chunkSize = 2000;
+                const batches = filteredPunches.length
+                    ? Array.from({ length: Math.ceil(filteredPunches.length / chunkSize) }, (_, idx) => filteredPunches.slice(idx * chunkSize, (idx + 1) * chunkSize))
+                    : [[]];
+
+                let totalReceived = 0;
+                let totalCreated = 0;
+                let totalUpdated = 0;
+
+                for (let idx = 0; idx < batches.length; idx++) {
+                    if (batches.length > 1) {
+                        btn.textContent = `Syncing ${idx + 1}/${batches.length}…`;
+                    }
+                    const iRes = await fetch(btn.dataset.ingestUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                        body: JSON.stringify({ serial_number: bData.serial_number, punches: batches[idx] }),
+                    });
+                    const iData = await iRes.json().catch(() => ({}));
+                    if (!iRes.ok || !iData.ok) throw new Error(iData.message || 'Failed to save punches to Hazri.');
+                    totalReceived += Number(iData.summary?.received || 0);
+                    totalCreated += Number(iData.summary?.attendance_created || 0);
+                    totalUpdated += Number(iData.summary?.attendance_updated || 0);
+                }
+
+                showFeedback(id, `${totalReceived} punch(es) synced · ${totalCreated} created, ${totalUpdated} updated.`, true);
                 return true;
             } else {
                 const res = await fetch(btn.dataset.pullUrl, {

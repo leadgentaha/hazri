@@ -5,8 +5,9 @@
         return $showErrors ? old($name, $default) : $default;
     };
 
-    $defaultBranchId = $shift?->branch_id ?? $branches->first()?->id;
-    $selectedBranchId = (int) $val('branch_id', $defaultBranchId);
+    $defaultBranchId = $shift?->branch_id;
+    $rawBranchId = $val('branch_id', $defaultBranchId);
+    $selectedBranchId = $rawBranchId !== null && $rawBranchId !== '' ? (int) $rawBranchId : null;
     $selectedDeptId = $val('department_id', $shift?->department_id);
     $defaultCode = $isDuplicate && $shift ? $shift->code.'_COPY' : $shift?->code;
     $defaultName = $isDuplicate && $shift ? $shift->name.' (Copy)' : $shift?->name;
@@ -27,15 +28,16 @@
     </div>
 
     @if ($isEdit && $shift)
-        <input type="hidden" name="branch_id" value="{{ $shift->branch_id }}">
+        <input type="hidden" name="branch_id" value="{{ $shift->branch_id ?? '' }}">
         <div class="text-sm">
-            <span class="font-medium text-ink">Branch</span>
-            <p class="mt-1 rounded-lg border border-rule bg-slate-50 px-3 py-2 text-ink-soft">{{ $shift->branch->name }}</p>
+            <span class="font-medium text-ink">Scope / Branch</span>
+            <p class="mt-1 rounded-lg border border-rule bg-slate-50 px-3 py-2 text-ink-soft">{{ $shift->branchLabel() }}</p>
         </div>
     @else
         <div>
-            <label for="{{ $drawerId }}-branch" class="block text-sm font-medium text-ink">Branch</label>
-            <select id="{{ $drawerId }}-branch" name="branch_id" required data-shift-branch {!! $attr('branch_id') !!} class="mt-1 block w-full">
+            <label for="{{ $drawerId }}-branch" class="block text-sm font-medium text-ink">Scope / Branch</label>
+            <select id="{{ $drawerId }}-branch" name="branch_id" data-shift-branch {!! $attr('branch_id') !!} class="mt-1 block w-full">
+                <option value="" @selected($selectedBranchId === null)>All Branches (Central)</option>
                 @foreach ($branches as $branch)
                     <option value="{{ $branch->id }}" @selected($selectedBranchId === $branch->id)>{{ $branch->name }}</option>
                 @endforeach
@@ -47,7 +49,7 @@
     <div>
         <label for="{{ $drawerId }}-department" class="block text-sm font-medium text-ink">Department <span class="font-normal text-ink-soft">(optional)</span></label>
         <select id="{{ $drawerId }}-department" name="department_id" data-shift-department {!! $attr('department_id') !!} class="mt-1 block w-full">
-            <option value="">All departments in branch</option>
+            <option value="">All departments</option>
             @foreach ($departments as $department)
                     <option value="{{ $department->id }}" @selected((int) $selectedDeptId === $department->id)>
                         {{ $department->name }}

@@ -13,7 +13,7 @@
                 <tr>
                     <td class="mono">{{ $shift->code }}</td>
                     <td><strong>{{ $shift->name }}</strong></td>
-                    <td>{{ $shift->branch?->name ?? '—' }}{{ $shift->department ? ' · '.$shift->department->name : '' }}</td>
+                    <td>{{ $shift->branchLabel() }}{{ $shift->department ? ' · '.$shift->department->name : '' }}</td>
                     <td class="mono">{{ substr($shift->starts_at, 0, 5) }} – {{ substr($shift->ends_at, 0, 5) }}</td>
                     <td class="num">{{ $shift->grace_period_minutes }}m</td>
                     <td>{{ $shift->is_active ? 'Active' : 'Inactive' }}</td>

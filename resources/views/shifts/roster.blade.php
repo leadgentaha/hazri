@@ -82,7 +82,7 @@
                                         {{ $shift->name }}
                                     </a>
                                     <span class="ml-1 text-xs text-ink-soft">({{ $shift->code }})</span>
-                                    <p class="mt-0.5 text-xs text-ink-soft tabular">{{ $shift->timingLabel() }} · {{ $shift->branch->name }}</p>
+                                    <p class="mt-0.5 text-xs text-ink-soft tabular">{{ $shift->timingLabel() }} · {{ $shift->branchLabel() }}</p>
                                 </td>
                                 @foreach ($row['days'] as $cell)
                                     <td class="px-3 py-3 text-center align-top">

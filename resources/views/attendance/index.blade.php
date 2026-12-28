@@ -109,7 +109,7 @@
                 <label for="att-shift" class="sr-only">Shift</label>
                 <select id="att-shift" name="shift_id" class="max-w-48 rounded-lg border-slate-300 text-sm">
                     <option value="">All shifts</option>
-                    @foreach ($shifts as $shift)<option value="{{ $shift->id }}" @selected(($filters['shift_id'] ?? '') == $shift->id)>{{ $shift->branch->name }} · {{ $shift->code }} · {{ $shift->name }}</option>@endforeach
+                    @foreach ($shifts as $shift)<option value="{{ $shift->id }}" @selected(($filters['shift_id'] ?? '') == $shift->id)>{{ $shift->branchLabel() }} · {{ $shift->code }} · {{ $shift->name }}</option>@endforeach
                 </select>
             </div>
             <div>

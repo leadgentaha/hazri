@@ -174,7 +174,7 @@
                                 </td>
                                 <td class="px-4 py-3 max-md:col-span-2 max-md:p-0">
                                     <p class="font-medium text-ink">{{ $assignment->shift->name }} <span class="text-xs font-normal text-ink-soft">({{ $assignment->shift->code }})</span></p>
-                                    <p class="text-xs text-ink-soft">{{ $assignment->shift->branch->name }} · <span class="tabular">{{ $assignment->shift->timingLabel() }}</span></p>
+                                    <p class="text-xs text-ink-soft">{{ $assignment->shift->branchLabel() }} · <span class="tabular">{{ $assignment->shift->timingLabel() }}</span></p>
                                 </td>
                                 <td class="px-4 py-3 tabular max-md:col-start-1 max-md:p-0">
                                     {{ $assignment->effective_from->format('Y-m-d') }} – {{ $assignment->effective_until?->format('Y-m-d') ?? ($assignment->cancelled_at ? 'Cancelled' : 'Ongoing') }}
@@ -240,7 +240,7 @@
                         <label for="single-shift-id" class="block text-sm font-medium text-ink">Shift</label>
                         <select id="single-shift-id" name="shift_id" required class="mt-1 block w-full">
                             @foreach ($activeShifts as $shift)
-                                <option value="{{ $shift->id }}" @selected((int) old('shift_id') === $shift->id)>{{ $shift->name }} ({{ $shift->code }}) · {{ $shift->branch->name }}</option>
+                                <option value="{{ $shift->id }}" @selected((int) old('shift_id') === $shift->id)>{{ $shift->name }} ({{ $shift->code }}) · {{ $shift->branchLabel() }}</option>
                             @endforeach
                         </select>
                         @if ($failedDrawer === 'assign-single')<x-field-error name="shift_id" />@endif

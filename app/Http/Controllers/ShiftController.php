@@ -45,7 +45,7 @@ class ShiftController extends Controller
         $employeeIds = array_values(array_unique(array_map('intval', $filters['employee_ids'] ?? [])));
 
         $shifts = Shift::query()
-            ->whereIn('branch_id', $branchIds)
+            ->forBranches($branchIds)
             ->when($filters['branch_id'] ?? null, fn (Builder $q, int $id) => $q->where('branch_id', $id))
             ->when($filters['department_id'] ?? null, fn (Builder $q, int $id) => $q->where('department_id', $id))
             ->when(($filters['status'] ?? null) === 'active', fn (Builder $q) => $q->where('is_active', true))
@@ -95,7 +95,7 @@ class ShiftController extends Controller
         ];
 
         $shiftsQuery = Shift::query()
-            ->whereIn('branch_id', $branchIds)
+            ->forBranches($branchIds)
             ->with(['branch:id,name', 'department:id,name'])
             ->withCount([
                 'assignments as active_assignments_count' => fn (Builder $query) => $query
@@ -130,12 +130,12 @@ class ShiftController extends Controller
         };
 
         $counts = [
-            'active' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->count(),
-            'inactive' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', false)->count(),
-            'overnight' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->where('ends_next_day', true)->count(),
+            'active' => Shift::query()->forBranches($branchIds)->where('is_active', true)->count(),
+            'inactive' => Shift::query()->forBranches($branchIds)->where('is_active', false)->count(),
+            'overnight' => Shift::query()->forBranches($branchIds)->where('is_active', true)->where('ends_next_day', true)->count(),
             'assigned_today' => EmployeeShiftAssignment::query()
                 ->activeOn($today)
-                ->whereHas('shift', fn (Builder $query) => $query->whereIn('branch_id', $branchIds))
+                ->whereHas('shift', fn (Builder $query) => $query->forBranches($branchIds))
                 ->whereHas('employee', fn (Builder $query) => $query->visibleTo($user)->where('status', 'active')->whereNull('archived_at'))
                 ->distinct('employee_id')
                 ->count('employee_id'),
@@ -268,7 +268,7 @@ class ShiftController extends Controller
         $weekDays = collect(range(0, 6))->map(fn (int $offset) => $weekStart->addDays($offset));
 
         $shiftsQuery = Shift::query()
-            ->whereIn('branch_id', $branchIds)
+            ->forBranches($branchIds)
             ->where('is_active', true)
             ->with(['branch:id,name', 'department:id,name'])
             ->orderBy('branch_id')
@@ -342,7 +342,7 @@ class ShiftController extends Controller
 
         $assignedInWeekCount = EmployeeShiftAssignment::query()
             ->notCancelled()
-            ->whereHas('shift', fn (Builder $query) => $query->whereIn('branch_id', $branchIds))
+            ->whereHas('shift', fn (Builder $query) => $query->forBranches($branchIds))
             ->whereDate('effective_from', '<=', $weekEnd->format('Y-m-d'))
             ->where(function (Builder $query) use ($weekStart): void {
                 $query->whereNull('effective_until')
@@ -391,8 +391,8 @@ class ShiftController extends Controller
     public function store(StoreShiftRequest $request): RedirectResponse
     {
         $data = $request->validated();
-        $branchId = (int) $data['branch_id'];
-        $this->authorizeBranch($request->user(), $branchId);
+        $branchId = isset($data['branch_id']) && $data['branch_id'] !== null ? (int) $data['branch_id'] : null;
+        $this->authorizeShiftBranch($request->user(), $branchId);
         $this->validateShiftDepartment($branchId, $data['department_id'] ?? null);
 
         $shift = Shift::query()->create([
@@ -417,9 +417,10 @@ class ShiftController extends Controller
 
     public function update(StoreShiftRequest $request, Shift $shift): RedirectResponse
     {
-        $this->authorizeBranch($request->user(), $shift->branch_id);
+        $this->authorizeShiftBranch($request->user(), $shift->branch_id);
         $data = $request->validated();
-        abort_unless((int) $data['branch_id'] === $shift->branch_id, 422, 'A shift cannot be moved to another branch.');
+        $submittedBranchId = isset($data['branch_id']) && $data['branch_id'] !== null ? (int) $data['branch_id'] : null;
+        abort_unless($submittedBranchId === $shift->branch_id, 422, 'A shift cannot be moved to another branch.');
         $this->validateShiftDepartment($shift->branch_id, $data['department_id'] ?? null);
         $before = $shift->only([
             'department_id', 'code', 'name', 'starts_at', 'ends_at', 'ends_next_day',
@@ -448,10 +449,10 @@ class ShiftController extends Controller
 
     public function duplicate(StoreShiftRequest $request, Shift $shift): RedirectResponse
     {
-        $this->authorizeBranch($request->user(), $shift->branch_id);
+        $this->authorizeShiftBranch($request->user(), $shift->branch_id);
         $data = $request->validated();
-        $branchId = (int) $data['branch_id'];
-        $this->authorizeBranch($request->user(), $branchId);
+        $branchId = isset($data['branch_id']) && $data['branch_id'] !== null ? (int) $data['branch_id'] : null;
+        $this->authorizeShiftBranch($request->user(), $branchId);
         $this->validateShiftDepartment($branchId, $data['department_id'] ?? null);
 
         $copy = Shift::query()->create([
@@ -477,7 +478,7 @@ class ShiftController extends Controller
     public function updateShiftStatus(Request $request, Shift $shift): RedirectResponse
     {
         abort_unless($request->user()->can('shifts.manage'), 403);
-        $this->authorizeBranch($request->user(), $shift->branch_id);
+        $this->authorizeShiftBranch($request->user(), $shift->branch_id);
         $data = $request->validate(['is_active' => ['required', 'boolean']]);
         $shift->update(['is_active' => $data['is_active']]);
         $this->recordAudit($request, 'shift.status_updated', Shift::class, $shift->id, [
@@ -543,10 +544,10 @@ class ShiftController extends Controller
             ->whereNull('archived_at')
             ->firstOrFail();
         $shift = Shift::query()
-            ->whereIn('branch_id', $request->user()->visibleBranchIds())
+            ->forBranches($request->user()->visibleBranchIds())
             ->where('is_active', true)
             ->findOrFail($data['shift_id']);
-        if ($shift->branch_id !== $employee->branch_id
+        if (($shift->branch_id !== null && $shift->branch_id !== $employee->branch_id)
             || ($shift->department_id !== null && $shift->department_id !== $employee->department_id)) {
             throw ValidationException::withMessages([
                 'shift_id' => 'The selected shift does not apply to this employee’s branch and department.',
@@ -565,7 +566,7 @@ class ShiftController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
             $shift = Shift::query()
-                ->whereIn('branch_id', $request->user()->visibleBranchIds())
+                ->forBranches($request->user()->visibleBranchIds())
                 ->whereKey($shift->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -573,7 +574,7 @@ class ShiftController extends Controller
                 $employee->status === 'active'
                     && $employee->archived_at === null
                     && $shift->is_active
-                    && $shift->branch_id === $employee->branch_id
+                    && ($shift->branch_id === null || $shift->branch_id === $employee->branch_id)
                     && ($shift->department_id === null || $shift->department_id === $employee->department_id),
                 409,
                 'The employee or shift changed before the assignment could be saved.',
@@ -639,7 +640,7 @@ class ShiftController extends Controller
 
         DB::transaction(function () use ($request, $data, &$assignedCount, &$skipped): void {
             $shift = Shift::query()
-                ->whereIn('branch_id', $request->user()->visibleBranchIds())
+                ->forBranches($request->user()->visibleBranchIds())
                 ->where('is_active', true)
                 ->lockForUpdate()
                 ->findOrFail($data['shift_id']);
@@ -654,7 +655,7 @@ class ShiftController extends Controller
                 ->get();
 
             foreach ($employees as $employee) {
-                if ($shift->branch_id !== $employee->branch_id
+                if (($shift->branch_id !== null && $shift->branch_id !== $employee->branch_id)
                     || ($shift->department_id !== null && $shift->department_id !== $employee->department_id)) {
                     $skipped[] = [
                         'label' => "{$employee->employee_code} · {$employee->full_name}",
@@ -743,7 +744,7 @@ class ShiftController extends Controller
         DB::transaction(function () use ($request, $assignment, $data): void {
             $assignment = EmployeeShiftAssignment::query()
                 ->whereKey($assignment->id)
-                ->whereHas('shift', fn (Builder $query) => $query->whereIn('branch_id', $request->user()->visibleBranchIds()))
+                ->whereHas('shift', fn (Builder $query) => $query->forBranches($request->user()->visibleBranchIds()))
                 ->whereHas('employee', fn (Builder $query) => $query->visibleTo($request->user()))
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -786,7 +787,7 @@ class ShiftController extends Controller
         DB::transaction(function () use ($request, $assignment, $data, &$newShiftName, &$employeeName): void {
             $assignment = EmployeeShiftAssignment::query()
                 ->whereKey($assignment->id)
-                ->whereHas('shift', fn (Builder $query) => $query->whereIn('branch_id', $request->user()->visibleBranchIds()))
+                ->whereHas('shift', fn (Builder $query) => $query->forBranches($request->user()->visibleBranchIds()))
                 ->whereHas('employee', fn (Builder $query) => $query->visibleTo($request->user()))
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -807,7 +808,7 @@ class ShiftController extends Controller
                 ->firstOrFail();
 
             $newShift = Shift::query()
-                ->whereIn('branch_id', $request->user()->visibleBranchIds())
+                ->forBranches($request->user()->visibleBranchIds())
                 ->where('is_active', true)
                 ->lockForUpdate()
                 ->findOrFail($data['shift_id']);
@@ -818,7 +819,7 @@ class ShiftController extends Controller
                 ]);
             }
 
-            if ($newShift->branch_id !== $employee->branch_id
+            if (($newShift->branch_id !== null && $newShift->branch_id !== $employee->branch_id)
                 || ($newShift->department_id !== null && $newShift->department_id !== $employee->department_id)) {
                 throw ValidationException::withMessages([
                     'shift_id' => 'The selected shift does not apply to this employee’s branch and department.',
@@ -900,7 +901,7 @@ class ShiftController extends Controller
         $today = today()->format('Y-m-d');
 
         $query = EmployeeShiftAssignment::query()
-            ->whereHas('shift', fn (Builder $q) => $q->whereIn('branch_id', $branchIds))
+            ->whereHas('shift', fn (Builder $q) => $q->forBranches($branchIds))
             ->whereHas('employee', fn (Builder $q) => $q->visibleTo($user))
             ->with([
                 'employee:id,employee_code,full_name,branch_id,department_id',
@@ -972,9 +973,10 @@ class ShiftController extends Controller
     private function activeShifts(array $branchIds): Collection
     {
         return Shift::query()
-            ->whereIn('branch_id', $branchIds)
+            ->forBranches($branchIds)
             ->where('is_active', true)
             ->with(['branch:id,name', 'department:id,name'])
+            ->orderByRaw('branch_id is not null')
             ->orderBy('branch_id')
             ->orderBy('name')
             ->get();
@@ -991,12 +993,19 @@ class ShiftController extends Controller
             ->get(['id', 'employee_code', 'full_name', 'branch_id', 'department_id']);
     }
 
+    private function authorizeShiftBranch(User $user, ?int $branchId): void
+    {
+        if ($branchId !== null) {
+            $this->authorizeBranch($user, $branchId);
+        }
+    }
+
     private function authorizeBranch(User $user, int $branchId): void
     {
         abort_unless(in_array($branchId, $user->visibleBranchIds(), true), 404);
     }
 
-    private function validateShiftDepartment(int $branchId, mixed $departmentId): void
+    private function validateShiftDepartment(?int $branchId, mixed $departmentId): void
     {
         if ($departmentId === null) {
             return;

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -49,6 +50,21 @@ class Shift extends Model
             'scheduled_weekdays' => 'array',
             'is_active' => 'boolean',
         ];
+    }
+
+    public function scopeForBranches(Builder $query, array $branchIds): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNull('branch_id')->orWhereIn('branch_id', $branchIds));
+    }
+
+    public function isCentral(): bool
+    {
+        return $this->branch_id === null;
+    }
+
+    public function branchLabel(): string
+    {
+        return $this->branch?->name ?? 'All Branches (Central)';
     }
 
     public function branch(): BelongsTo

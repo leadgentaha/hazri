@@ -64,7 +64,7 @@ class BiometricDeviceController extends Controller
             'logFilters' => $logFilters,
             'logSort' => $logSort,
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
-            'shifts' => Shift::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
+            'shifts' => Shift::query()->forBranches($branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
             'canManage' => $request->user()->can('attendance.policy.manage'),
             'canSync' => $canSync,
         ]);
@@ -225,7 +225,7 @@ class BiometricDeviceController extends Controller
 
         $data = $request->validate([
             'serial_number' => ['nullable', 'string', 'max:100'],
-            'punches' => ['required', 'array', 'max:10000'],
+            'punches' => ['present', 'array', 'max:50000'],
             'punches.*.device_user_id' => ['required', 'string', 'max:64'],
             'punches.*.punched_at' => ['required', 'date'],
             'punches.*.punch_state' => ['nullable', 'integer', 'min:0', 'max:255'],
@@ -255,7 +255,7 @@ class BiometricDeviceController extends Controller
 
         $data = $request->validate([
             'serial_number' => ['nullable', 'string', 'max:100'],
-            'punches' => ['required', 'array', 'max:10000'],
+            'punches' => ['present', 'array', 'max:50000'],
             'punches.*.device_user_id' => ['required', 'string', 'max:64'],
             'punches.*.punched_at' => ['required', 'date'],
             'punches.*.punch_state' => ['nullable', 'integer', 'min:0', 'max:255'],
@@ -407,7 +407,7 @@ function parseAttLog(payload) {
             const verify_mode = data[off + 26];
             const punched_at = decodeTime(data.readUInt32LE(off + 27));
             const punch_state = data[off + 31];
-            if (uid) rows.push({ device_user_id: uid, punched_at, punch_state, verify_mode });
+            if (uid && punched_at >= '2026-12-01 00:00:00') rows.push({ device_user_id: uid, punched_at, punch_state, verify_mode });
         }
     } else if (data.length >= 16 && data.length % 16 === 0) {
         for (let off = 0; off < data.length; off += 16) {
@@ -415,7 +415,7 @@ function parseAttLog(payload) {
             const verify_mode = data[off + 2];
             const punch_state = data[off + 3];
             const punched_at = decodeTime(data.readUInt32LE(off + 4));
-            rows.push({ device_user_id: uid, punched_at, punch_state, verify_mode });
+            if (punched_at >= '2026-12-01 00:00:00') rows.push({ device_user_id: uid, punched_at, punch_state, verify_mode });
         }
     }
     return rows;
@@ -524,12 +524,17 @@ async function runAutoSync() {
         if (!dev.ip || !dev.auto_ingest_url || !dev.sync_token) continue;
         try {
             const out = await queryTcp({ ip: dev.ip, port: Number(dev.port || 4370), comm_key: Number(dev.comm_key || 0), mode: 'pull' });
-            await fetch(dev.auto_ingest_url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Hazri-Device-Token': dev.sync_token },
-                body: JSON.stringify({ serial_number: out.serial_number || null, punches: out.punches || [] }),
-            });
-            console.log(`[auto-sync] ${dev.ip}: ${(out.punches || []).length} punch(es) synced`);
+            const punches = (out.punches || []).filter((p) => String(p.punched_at || '') >= '2026-12-01');
+            const chunkSize = 2000;
+            const batches = punches.length ? Array.from({ length: Math.ceil(punches.length / chunkSize) }, (_, i) => punches.slice(i * chunkSize, (i + 1) * chunkSize)) : [[]];
+            for (const batch of batches) {
+                await fetch(dev.auto_ingest_url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Hazri-Device-Token': dev.sync_token },
+                    body: JSON.stringify({ serial_number: out.serial_number || null, punches: batch }),
+                });
+            }
+            console.log(`[auto-sync] ${dev.ip}: ${punches.length} punch(es) synced`);
         } catch (err) {
             console.error(`[auto-sync] ${dev.ip} error: ${err.message}`);
         }

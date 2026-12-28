@@ -357,7 +357,7 @@
                         <label for="dev-shift" class="text-sm font-medium">Fallback shift <span class="font-normal text-ink-soft">(optional)</span></label>
                         <select id="dev-shift" name="default_shift_id" class="mt-1 w-full text-sm">
                             <option value="">Use employee's assigned shift</option>
-                            @foreach ($shifts as $shift)<option value="{{ $shift->id }}" @selected(old('default_shift_id') == $shift->id)>{{ $shift->branch->name }} · {{ $shift->code }} · {{ $shift->name }}</option>@endforeach
+                            @foreach ($shifts as $shift)<option value="{{ $shift->id }}" @selected(old('default_shift_id') == $shift->id)>{{ $shift->branchLabel() }} · {{ $shift->code }} · {{ $shift->name }}</option>@endforeach
                         </select>
                     </div>
                     <label class="flex items-center gap-2 text-sm">
