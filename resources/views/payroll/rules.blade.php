@@ -20,7 +20,7 @@
                 $bag = 'policy'.$branch->id;
                 $failed = $errors->getBag($bag)->any();
                 $value = fn (string $name, $saved) => $failed ? old($name) : $saved;
-                $options = $statusOptions->get($branch->id, collect());
+                $options = $statusOptions;
                 $savedCodes = $failed ? array_filter(explode(',', (string) (is_array(old('off_status_codes')) ? implode(',', old('off_status_codes')) : old('off_status_codes')))) : $policy->offStatusCodes();
                 // Codes saved on the policy that are no longer an attendance status stay visible so saving never drops them silently.
                 $orphanCodes = array_values(array_diff($savedCodes, $options->pluck('code')->map(fn ($code) => strtolower($code))->all()));

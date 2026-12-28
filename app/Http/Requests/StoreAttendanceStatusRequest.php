@@ -23,13 +23,10 @@ class StoreAttendanceStatusRequest extends FormRequest
 
     public function rules(): array
     {
-        $branchId = (int) $this->input('branch_id');
-
         return [
-            'branch_id' => ['required', 'integer', Rule::exists('branches', 'id')->where('is_active', true)],
             'code' => [
                 'required', 'string', 'max:32', 'regex:/^[A-Za-z0-9_-]+$/',
-                Rule::unique('attendance_status_options', 'code')->where('branch_id', $branchId),
+                Rule::unique('attendance_status_options', 'code'),
             ],
             'label' => ['required', 'string', 'max:64'],
         ];

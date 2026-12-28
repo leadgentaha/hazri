@@ -91,7 +91,7 @@
                     </thead>
                     <tbody class="divide-y divide-rule">
                         @foreach ($periodRecords as $record)
-                            @php($editable = $canUpdate && in_array($record->workflow_state, ['entered', 'returned'], true))
+                            @php($editable = $canUpdate && (auth()->user()->hasRole('super-admin') || in_array($record->workflow_state, ['entered', 'returned'], true)))
                             <tr>
                                 <td class="whitespace-nowrap px-3 py-2 font-medium">{{ $record->work_date->format('D, j M') }}</td>
                                 <td class="px-3 py-2">{{ $record->statusOption?->label ?? '—' }}</td>

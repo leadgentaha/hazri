@@ -144,22 +144,53 @@ class AttendanceSectionTest extends TestCase
             'shift_id' => $shift->id,
             'effective_from' => '2025-01-01',
         ]);
-        $present = AttendanceStatusOption::query()->create([
-            'branch_id' => $branch->id,
-            'code' => 'present',
-            'label' => 'Present',
-            'counts_as_worked' => true,
-            'is_active' => true,
-        ]);
-        $late = AttendanceStatusOption::query()->create([
-            'branch_id' => $branch->id,
-            'code' => 'late',
-            'label' => 'Late',
-            'counts_as_worked' => true,
-            'is_active' => true,
-        ]);
+        $present = AttendanceStatusOption::query()->firstOrCreate(
+            ['code' => 'present'],
+            ['label' => 'Present', 'is_active' => true],
+        );
+        $late = AttendanceStatusOption::query()->firstOrCreate(
+            ['code' => 'late'],
+            ['label' => 'Late', 'is_active' => true],
+        );
 
         return [$branch, $emp, $shift, $present, $late];
+    }
+
+    public function test_super_admin_can_mark_and_adjust_attendance_without_approvals(): void
+    {
+        [$branch, $emp, $shift, $present, $late] = $this->setupBranchAndEmployee('HQ');
+        $admin = $this->userWithRole('super-admin', $branch);
+
+        $this->actingAs($admin)
+            ->post(route('attendance.store'), [
+                'employee_id' => $emp->id,
+                'shift_id' => $shift->id,
+                'status_option_id' => $present->id,
+                'work_date' => '2026-12-21',
+                'check_in' => '09:05',
+                'check_out' => '17:00',
+            ])
+            ->assertRedirect(route('attendance.index', ['date' => '2026-12-21']));
+
+        $record = AttendanceRecord::query()->where('employee_id', $emp->id)->whereDate('work_date', '2026-12-21')->firstOrFail();
+        $this->assertSame('reviewed', $record->workflow_state);
+        $this->assertNotNull($record->reviewed_at);
+
+        // Super admin can adjust a reviewed record directly without going back to approvals
+        $this->actingAs($admin)
+            ->put(route('attendance.update', $record), [
+                'status_option_id' => $late->id,
+                'check_in' => '09:30',
+                'check_out' => '17:30',
+                'correction_reason' => 'Corrected arrival time',
+            ])
+            ->assertRedirect(route('attendance.show', $record));
+
+        $record->refresh();
+        $this->assertSame('reviewed', $record->workflow_state);
+        $this->assertSame($late->id, $record->status_option_id);
+        $this->assertSame('09:30', $record->check_in);
+        $this->assertSame('17:30', $record->check_out);
     }
 
     private function userWithRole(string $role, Branch $branch): User

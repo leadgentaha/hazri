@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AttendanceRecord;
+use App\Models\AttendanceStatusOption;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\Designation;
@@ -114,13 +115,9 @@ class DashboardAnalyticsTest extends TestCase
 
     private function createStatus(Branch $branch, string $code, string $label): int
     {
-        return DB::table('attendance_status_options')->insertGetId([
-            'branch_id' => $branch->id,
-            'code' => $code,
-            'label' => $label,
-            'is_active' => true,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        return AttendanceStatusOption::query()->firstOrCreate(
+            ['code' => $code],
+            ['label' => $label, 'is_active' => true]
+        )->id;
     }
 }

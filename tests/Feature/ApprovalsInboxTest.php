@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AttendanceRecord;
+use App\Models\AttendanceStatusOption;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\Designation;
@@ -28,9 +29,9 @@ class ApprovalsInboxTest extends TestCase
         [$south, $southEmployee] = $this->branchWithEmployee('SOUTH');
 
         $submitter = User::factory()->create();
+        $status = AttendanceStatusOption::query()->firstOrCreate(['code' => 'P'], ['label' => 'Present', 'is_active' => true])->id;
         foreach ([[$north, $northEmployee, '2026-12-10'], [$south, $southEmployee, '2026-12-11']] as [$branch, $employee, $date]) {
             $shift = DB::table('shifts')->insertGetId(['branch_id' => $branch->id, 'code' => 'DAY', 'name' => 'Day', 'starts_at' => '09:00:00', 'ends_at' => '17:00:00', 'ends_next_day' => false, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
-            $status = DB::table('attendance_status_options')->insertGetId(['branch_id' => $branch->id, 'code' => 'P', 'label' => 'Present', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
             AttendanceRecord::query()->create(['employee_id' => $employee->id, 'shift_id' => $shift, 'status_option_id' => $status, 'work_date' => $date, 'workflow_state' => 'submitted']);
             $type = EmployeeLeaveType::query()->create(['branch_id' => $branch->id, 'code' => 'CASUAL', 'name' => 'Casual leave', 'is_paid' => true, 'is_active' => true]);
             EmployeeLeaveRequest::query()->create(['employee_id' => $employee->id, 'branch_id' => $branch->id, 'leave_type_id' => $type->id, 'starts_on' => '2026-12-20', 'ends_on' => '2026-12-21', 'reason' => 'Trip', 'status' => 'pending', 'submitted_by' => $submitter->id]);

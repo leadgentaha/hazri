@@ -61,9 +61,9 @@ class DemoDataSeeder extends Seeder
                 'starts_at' => '09:00:00', 'ends_at' => '17:00:00', 'grace_period_minutes' => 10,
                 'scheduled_weekdays' => [1, 2, 3, 4, 5, 6], 'is_active' => true,
             ]);
-            $present = AttendanceStatusOption::query()->create(['branch_id' => $branch->id, 'code' => 'present', 'label' => 'Present', 'is_active' => true]);
-            $absent = AttendanceStatusOption::query()->create(['branch_id' => $branch->id, 'code' => 'absent', 'label' => 'Absent', 'is_active' => true]);
-            AttendanceStatusOption::query()->create(['branch_id' => $branch->id, 'code' => 'leave', 'label' => 'On leave', 'is_active' => true]);
+            $present = AttendanceStatusOption::query()->firstOrCreate(['code' => 'PRESENT'], ['label' => 'Present', 'is_active' => true]);
+            $absent = AttendanceStatusOption::query()->firstOrCreate(['code' => 'ABSENT'], ['label' => 'Absent', 'is_active' => true]);
+            AttendanceStatusOption::query()->firstOrCreate(['code' => 'LEAVE'], ['label' => 'On leave', 'is_active' => true]);
             $leaveType = EmployeeLeaveType::query()->create(['branch_id' => $branch->id, 'code' => 'CASUAL', 'name' => 'Casual leave', 'is_paid' => true, 'is_active' => true]);
             EmployeeLeaveType::query()->create(['branch_id' => $branch->id, 'code' => 'SICK', 'name' => 'Sick leave', 'is_paid' => true, 'is_active' => true]);
             BranchHoliday::query()->create([

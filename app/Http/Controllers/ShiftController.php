@@ -139,7 +139,7 @@ class ShiftController extends Controller
                 ->whereHas('employee', fn (Builder $query) => $query->visibleTo($user)->where('status', 'active')->whereNull('archived_at'))
                 ->distinct('employee_id')
                 ->count('employee_id'),
-            'status_options' => AttendanceStatusOption::query()->whereIn('branch_id', $branchIds)->count(),
+            'status_options' => AttendanceStatusOption::query()->count(),
         ];
 
         return view('shifts.index', [
@@ -379,9 +379,6 @@ class ShiftController extends Controller
         return view('shifts.policy', [
             'branches' => $this->visibleBranches($branchIds),
             'statusOptions' => AttendanceStatusOption::query()
-                ->whereIn('branch_id', $branchIds)
-                ->with('branch:id,name')
-                ->orderBy('branch_id')
                 ->orderBy('label')
                 ->paginate(20),
             'canManagePolicy' => $user->can('attendance.policy.manage'),
@@ -496,15 +493,11 @@ class ShiftController extends Controller
     public function storeStatus(StoreAttendanceStatusRequest $request): RedirectResponse
     {
         $data = $request->validated();
-        $branchId = (int) $data['branch_id'];
-        $this->authorizeBranch($request->user(), $branchId);
         $status = AttendanceStatusOption::query()->create([
             ...$data,
-            'branch_id' => $branchId,
             'is_active' => true,
         ]);
         $this->recordAudit($request, 'attendance.status_created', AttendanceStatusOption::class, $status->id, [
-            'branch_id' => $branchId,
             'code' => $status->code,
         ]);
 
@@ -519,7 +512,6 @@ class ShiftController extends Controller
     public function updateStatus(Request $request, AttendanceStatusOption $status): RedirectResponse
     {
         abort_unless($request->user()->can('attendance.policy.manage'), 403);
-        $this->authorizeBranch($request->user(), $status->branch_id);
         $data = $request->validate(['is_active' => ['required', 'boolean']]);
         $status->update(['is_active' => $data['is_active']]);
         $this->recordAudit($request, 'attendance.status_updated', AttendanceStatusOption::class, $status->id, [

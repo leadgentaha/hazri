@@ -145,19 +145,19 @@ class ScaleDemoSeeder extends Seeder
                 $shifts = [$dayShift, $mornShift, $eveShift];
 
                 $present = AttendanceStatusOption::query()->firstOrCreate(
-                    ['branch_id' => $branch->id, 'code' => 'present'],
+                    ['code' => 'PRESENT'],
                     ['label' => 'Present', 'is_active' => true]
                 );
                 $late = AttendanceStatusOption::query()->firstOrCreate(
-                    ['branch_id' => $branch->id, 'code' => 'late'],
+                    ['code' => 'LATE'],
                     ['label' => 'Late', 'is_active' => true]
                 );
                 $leaveOpt = AttendanceStatusOption::query()->firstOrCreate(
-                    ['branch_id' => $branch->id, 'code' => 'leave'],
+                    ['code' => 'LEAVE'],
                     ['label' => 'On leave', 'is_active' => true]
                 );
                 $absent = AttendanceStatusOption::query()->firstOrCreate(
-                    ['branch_id' => $branch->id, 'code' => 'absent'],
+                    ['code' => 'ABSENT'],
                     ['label' => 'Absent', 'is_active' => true]
                 );
 

@@ -38,7 +38,6 @@
                         <tr>
                             <th scope="col" class="px-4 py-2.5">Display label</th>
                             <th scope="col" class="px-4 py-2.5">Code</th>
-                            <th scope="col" class="px-4 py-2.5">Branch</th>
                             <th scope="col" class="px-4 py-2.5">Status</th>
                             @if ($canManagePolicy)
                                 <th scope="col" class="px-4 py-2.5 text-right"><span class="sr-only">Actions</span></th>
@@ -50,7 +49,6 @@
                             <tr class="hover:bg-hazri-50/40 max-md:grid max-md:grid-cols-[1fr_auto] max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-3">
                                 <td class="px-4 py-3 font-medium text-ink max-md:p-0">{{ $option->label }}</td>
                                 <td class="px-4 py-3 tabular text-ink-soft max-md:col-start-1 max-md:p-0">{{ $option->code }}</td>
-                                <td class="px-4 py-3 text-ink-soft max-md:col-span-2 max-md:p-0">{{ $option->branch->name }}</td>
                                 <td class="px-4 py-3 max-md:col-start-2 max-md:row-start-1 max-md:p-0 max-md:text-right">
                                     <x-stamp :status="$option->is_active ? 'active' : 'inactive'" />
                                 </td>
@@ -86,22 +84,13 @@
                 <header class="flex items-center justify-between border-b border-rule px-5 py-4">
                     <div>
                         <h2 id="create-status-title" class="text-base font-semibold">Add attendance status option</h2>
-                        <p class="text-xs text-ink-soft">Branch-specific category for attendance registers.</p>
+                        <p class="text-xs text-ink-soft">Company-wide category for attendance registers across all branches.</p>
                     </div>
                     <button type="button" data-dialog-close class="rounded p-1 text-ink-soft hover:bg-paper hover:text-ink" aria-label="Close">
                         <svg aria-hidden="true" class="size-5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
                     </button>
                 </header>
                 <div class="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-                    <div>
-                        <label for="status-branch" class="block text-sm font-medium text-ink">Branch</label>
-                        <select id="status-branch" name="branch_id" required class="mt-1 block w-full">
-                            @foreach ($branches as $branch)
-                                <option value="{{ $branch->id }}" @selected((int) old('branch_id') === $branch->id)>{{ $branch->name }}</option>
-                            @endforeach
-                        </select>
-                        @if ($createFailed)<x-field-error name="branch_id" />@endif
-                    </div>
                     <div>
                         <label for="status-code" class="block text-sm font-medium text-ink">Option code</label>
                         <input id="status-code" name="code" maxlength="32" required value="{{ $createFailed ? old('code') : '' }}" placeholder="e.g. PRESENT" class="mt-1 block w-full uppercase">

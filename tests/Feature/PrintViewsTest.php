@@ -52,12 +52,10 @@ class PrintViewsTest extends TestCase
             'branch_id' => $branch->id,
             'designation_id' => $designation->id,
         ]);
-        $present = AttendanceStatusOption::query()->create([
-            'branch_id' => $branch->id,
-            'code' => 'present',
-            'label' => 'Present',
-            'is_active' => true,
-        ]);
+        $present = AttendanceStatusOption::query()->firstOrCreate(
+            ['code' => 'present'],
+            ['label' => 'Present', 'is_active' => true],
+        );
         $record = AttendanceRecord::query()->create([
             'employee_id' => $employee->id,
             'shift_id' => $shift->id,

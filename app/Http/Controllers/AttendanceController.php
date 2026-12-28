@@ -119,7 +119,6 @@ class AttendanceController extends Controller
             ->withQueryString();
 
         $statusOptions = AttendanceStatusOption::query()
-            ->whereIn('branch_id', $branchIds)
             ->where('is_active', true)
             ->orderBy('label')
             ->get();
@@ -248,25 +247,25 @@ class AttendanceController extends Controller
         $updated = 0;
         $skipped = 0;
 
-        DB::transaction(function () use ($request, $data, $ids, &$updated, &$skipped): void {
+        $bypassApproval = $this->bypassesApproval($request->user());
+
+        DB::transaction(function () use ($request, $data, $ids, $bypassApproval, &$updated, &$skipped): void {
             $records = $this->visibleRecords($request->user())
                 ->whereIn('id', $ids)
                 ->with('employee:id,branch_id')
                 ->lockForUpdate()
                 ->get();
 
-            $statusByBranch = [];
+            $targetStatus = null;
             if (! empty($data['status_code'])) {
-                $statusByBranch = AttendanceStatusOption::query()
-                    ->whereIn('branch_id', $records->pluck('employee.branch_id')->unique())
+                $targetStatus = AttendanceStatusOption::query()
                     ->where('is_active', true)
                     ->whereRaw('LOWER(code) = ?', [strtolower($data['status_code'])])
-                    ->get()
-                    ->keyBy('branch_id');
+                    ->first();
             }
 
             foreach ($records as $record) {
-                if (! in_array($record->workflow_state, ['entered', 'returned'], true)) {
+                if (! $bypassApproval && ! in_array($record->workflow_state, ['entered', 'returned'], true)) {
                     $skipped++;
 
                     continue;
@@ -274,13 +273,12 @@ class AttendanceController extends Controller
 
                 $newStatusId = $record->status_option_id;
                 if (! empty($data['status_code'])) {
-                    $branchStatus = $statusByBranch->get($record->employee->branch_id);
-                    if (! $branchStatus) {
+                    if (! $targetStatus) {
                         $skipped++;
 
                         continue;
                     }
-                    $newStatusId = $branchStatus->id;
+                    $newStatusId = $targetStatus->id;
                 }
 
                 $this->appendVersion($record, 'corrected', $request->user()->id, $data['correction_reason']);
@@ -289,8 +287,10 @@ class AttendanceController extends Controller
                     'check_in' => $data['check_in'] ?? $record->check_in,
                     'check_out' => $data['check_out'] ?? $record->check_out,
                     'note' => isset($data['note']) && $data['note'] !== '' ? $data['note'] : $record->note,
-                    'workflow_state' => 'entered',
-                    'submitted_at' => null,
+                    'workflow_state' => $bypassApproval ? 'reviewed' : 'entered',
+                    'submitted_at' => $bypassApproval ? ($record->submitted_at ?? now()) : null,
+                    'reviewed_by' => $bypassApproval ? $request->user()->id : $record->reviewed_by,
+                    'reviewed_at' => $bypassApproval ? now() : $record->reviewed_at,
                 ]);
                 $this->recordAudit($request, 'attendance.corrected', $record, [
                     'status_option_id' => $newStatusId,
@@ -338,11 +338,12 @@ class AttendanceController extends Controller
             ->findOrFail($data['shift_id']);
         $this->ensureApplicableShift($employee, $shift, $data['work_date']);
         $status = AttendanceStatusOption::query()
-            ->where('branch_id', $employee->branch_id)
             ->where('is_active', true)
             ->findOrFail($data['status_option_id']);
 
-        DB::transaction(function () use ($request, $data, $employee, $shift, $status): void {
+        $bypassApproval = $this->bypassesApproval($request->user());
+
+        DB::transaction(function () use ($request, $data, $employee, $shift, $status, $bypassApproval): void {
             $employee = Employee::query()
                 ->visibleTo($request->user())
                 ->whereKey($employee->id)
@@ -354,7 +355,6 @@ class AttendanceController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($shift->id);
             $status = AttendanceStatusOption::query()
-                ->where('branch_id', $employee->branch_id)
                 ->where('is_active', true)
                 ->lockForUpdate()
                 ->findOrFail($status->id);
@@ -377,8 +377,11 @@ class AttendanceController extends Controller
                 'check_in' => $data['check_in'] ?? null,
                 'check_out' => $data['check_out'] ?? null,
                 'note' => $data['note'] ?? null,
-                'workflow_state' => 'entered',
+                'workflow_state' => $bypassApproval ? 'reviewed' : 'entered',
                 'entered_by' => $request->user()->id,
+                'submitted_at' => $bypassApproval ? now() : null,
+                'reviewed_by' => $bypassApproval ? $request->user()->id : null,
+                'reviewed_at' => $bypassApproval ? now() : null,
             ]);
             $this->appendVersion($record, 'created', $request->user()->id);
             $this->recordAudit($request, 'attendance.created', $record, [
@@ -408,9 +411,11 @@ class AttendanceController extends Controller
         $created = 0;
         $skipped = 0;
 
+        $bypassApproval = $this->bypassesApproval($request->user());
+
         foreach (array_unique($data['entries']) as $entry) {
             [$employeeId, $shiftId] = array_map('intval', explode(':', $entry));
-            $saved = DB::transaction(function () use ($request, $data, $employeeId, $shiftId): bool {
+            $saved = DB::transaction(function () use ($request, $data, $employeeId, $shiftId, $bypassApproval): bool {
                 $employee = Employee::query()->visibleTo($request->user())->whereKey($employeeId)
                     ->where('status', 'active')->whereNull('archived_at')->lockForUpdate()->first();
                 $shift = Shift::query()->forBranches($request->user()->visibleBranchIds())
@@ -418,7 +423,7 @@ class AttendanceController extends Controller
                 if (! $employee || ! $shift) {
                     return false;
                 }
-                $status = AttendanceStatusOption::query()->where('branch_id', $employee->branch_id)
+                $status = AttendanceStatusOption::query()
                     ->where('is_active', true)
                     ->where(fn (Builder $q) => $q->whereRaw('LOWER(code) = ?', ['present'])->orWhereRaw('LOWER(label) = ?', ['present']))
                     ->first();
@@ -437,8 +442,11 @@ class AttendanceController extends Controller
                     'shift_id' => $shift->id,
                     'status_option_id' => $status->id,
                     'work_date' => $data['work_date'],
-                    'workflow_state' => 'entered',
+                    'workflow_state' => $bypassApproval ? 'reviewed' : 'entered',
                     'entered_by' => $request->user()->id,
+                    'submitted_at' => $bypassApproval ? now() : null,
+                    'reviewed_by' => $bypassApproval ? $request->user()->id : null,
+                    'reviewed_at' => $bypassApproval ? now() : null,
                 ]);
                 $this->appendVersion($record, 'created', $request->user()->id);
                 $this->recordAudit($request, 'attendance.created', $record, [
@@ -477,20 +485,20 @@ class AttendanceController extends Controller
                 'versions.actor:id,name',
             ]);
         $statuses = AttendanceStatusOption::query()
-            ->where('branch_id', $record->employee->branch_id)
             ->where(fn (Builder $query) => $query->where('is_active', true)->orWhereKey($record->status_option_id))
             ->orderBy('label')
             ->get();
         $statusLabels = AttendanceStatusOption::query()
-            ->where('branch_id', $record->employee->branch_id)
             ->pluck('label', 'id');
+
+        $bypassApproval = $this->bypassesApproval($request->user());
 
         return view('attendance.show', [
             'record' => $record,
             'statuses' => $statuses,
             'statusLabels' => $statusLabels,
             'canUpdate' => $request->user()->can('attendance.update')
-                && in_array($record->workflow_state, ['entered', 'returned'], true),
+                && ($bypassApproval || in_array($record->workflow_state, ['entered', 'returned'], true)),
             'canSubmit' => $request->user()->can('attendance.submit') && $record->workflow_state === 'entered',
             'canReview' => $request->user()->can('attendance.review')
                 && in_array($record->workflow_state, ['submitted', 'reviewed'], true),
@@ -499,16 +507,16 @@ class AttendanceController extends Controller
 
     public function update(UpdateAttendanceRecordRequest $request, AttendanceRecord $record): RedirectResponse
     {
-        DB::transaction(function () use ($request, $record): void {
+        $bypassApproval = $this->bypassesApproval($request->user());
+
+        DB::transaction(function () use ($request, $record, $bypassApproval): void {
             $record = $this->visibleRecords($request->user())
                 ->whereKey($record->id)
                 ->lockForUpdate()
                 ->firstOrFail();
-            abort_unless(in_array($record->workflow_state, ['entered', 'returned'], true), 409, 'Only entered or returned records can be corrected.');
+            abort_unless($bypassApproval || in_array($record->workflow_state, ['entered', 'returned'], true), 409, 'Only entered or returned records can be corrected.');
             $data = $request->validated();
-            $employee = $record->employee()->firstOrFail();
             $status = AttendanceStatusOption::query()
-                ->where('branch_id', $employee->branch_id)
                 ->whereKey($data['status_option_id'])
                 ->firstOrFail();
             abort_unless($status->is_active || $status->id === $record->status_option_id, 422, 'Choose an active attendance status.');
@@ -519,8 +527,10 @@ class AttendanceController extends Controller
                 'check_in' => $data['check_in'] ?? null,
                 'check_out' => $data['check_out'] ?? null,
                 'note' => $data['note'] ?? null,
-                'workflow_state' => 'entered',
-                'submitted_at' => null,
+                'workflow_state' => $bypassApproval ? 'reviewed' : 'entered',
+                'submitted_at' => $bypassApproval ? ($record->submitted_at ?? now()) : null,
+                'reviewed_by' => $bypassApproval ? $request->user()->id : $record->reviewed_by,
+                'reviewed_at' => $bypassApproval ? now() : $record->reviewed_at,
             ]);
             $this->recordAudit($request, 'attendance.corrected', $record, [
                 'status_option_id' => $status->id,
@@ -676,7 +686,7 @@ class AttendanceController extends Controller
             'branches' => Branch::query()->whereIn('id', $branchIds)->where('is_active', true)->orderBy('name')->get(),
             'departments' => Department::query()->orderBy('name')->get(),
             'shifts' => Shift::query()->forBranches($branchIds)->where('is_active', true)->with('branch:id,name')->orderBy('name')->get(),
-            'statusOptions' => AttendanceStatusOption::query()->whereIn('branch_id', $branchIds)->where('is_active', true)->orderBy('label')->get(),
+            'statusOptions' => AttendanceStatusOption::query()->where('is_active', true)->orderBy('label')->get(),
             'filters' => $filters,
         ]);
     }
@@ -745,7 +755,6 @@ class AttendanceController extends Controller
             ->get();
 
         $branchStatuses = AttendanceStatusOption::query()
-            ->where('branch_id', $employee->branch_id)
             ->where('is_active', true)
             ->orderBy('label')
             ->get();
@@ -1094,6 +1103,11 @@ class AttendanceController extends Controller
     private function visibleRecords(User $user): Builder
     {
         return AttendanceRecord::query()->whereHas('employee', fn (Builder $query) => $query->visibleTo($user));
+    }
+
+    private function bypassesApproval(User $user): bool
+    {
+        return $user->hasRole('super-admin');
     }
 
     private function findVisibleRecord(User $user, int $recordId): AttendanceRecord

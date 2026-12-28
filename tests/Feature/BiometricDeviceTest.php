@@ -117,8 +117,8 @@ class BiometricDeviceTest extends TestCase
         EmployeeShiftAssignment::query()->create(['employee_id' => $emp1->id, 'shift_id' => $shift->id, 'effective_from' => '2025-01-01']);
         EmployeeShiftAssignment::query()->create(['employee_id' => $emp2->id, 'shift_id' => $shift->id, 'effective_from' => '2025-01-01']);
 
-        $present = AttendanceStatusOption::query()->create(['branch_id' => $branch->id, 'code' => 'present', 'label' => 'Present', 'is_active' => true]);
-        $late = AttendanceStatusOption::query()->create(['branch_id' => $branch->id, 'code' => 'late', 'label' => 'Late', 'is_active' => true]);
+        $present = AttendanceStatusOption::query()->firstOrCreate(['code' => 'present'], ['label' => 'Present', 'is_active' => true]);
+        $late = AttendanceStatusOption::query()->firstOrCreate(['code' => 'late'], ['label' => 'Late', 'is_active' => true]);
 
         $device = BiometricDevice::query()->create([
             'branch_id' => $branch->id,
@@ -252,12 +252,7 @@ class BiometricDeviceTest extends TestCase
         ]);
 
         // Custom code 'HO' with label 'Present' (no 'late' option configured)
-        $present = AttendanceStatusOption::query()->create([
-            'branch_id' => $branch->id,
-            'code' => 'HO',
-            'label' => 'Present',
-            'is_active' => true,
-        ]);
+        $present = AttendanceStatusOption::query()->firstOrCreate(['code' => 'HO'], ['label' => 'Present', 'is_active' => true]);
 
         $operator = User::factory()->create();
         $operator->assignRole('attendance-operator');
@@ -329,12 +324,7 @@ class BiometricDeviceTest extends TestCase
             'shift_id' => $shift->id,
             'effective_from' => '2026-01-01',
         ]);
-        AttendanceStatusOption::query()->create([
-            'branch_id' => $branch->id,
-            'code' => 'HO',
-            'label' => 'Present',
-            'is_active' => true,
-        ]);
+        AttendanceStatusOption::query()->firstOrCreate(['code' => 'HO'], ['label' => 'Present', 'is_active' => true]);
 
         $creator = User::factory()->create();
         BiometricDevice::query()->create([
@@ -393,12 +383,7 @@ class BiometricDeviceTest extends TestCase
             'shift_id' => $shift->id,
             'effective_from' => '2026-12-01',
         ]);
-        AttendanceStatusOption::query()->create([
-            'branch_id' => $branch->id,
-            'code' => 'HO',
-            'label' => 'Present',
-            'is_active' => true,
-        ]);
+        AttendanceStatusOption::query()->firstOrCreate(['code' => 'HO'], ['label' => 'Present', 'is_active' => true]);
 
         $operator = User::factory()->create();
         $operator->assignRole('attendance-operator');
@@ -459,12 +444,7 @@ class BiometricDeviceTest extends TestCase
             'shift_id' => $shift->id,
             'effective_from' => '2026-12-01',
         ]);
-        AttendanceStatusOption::query()->create([
-            'branch_id' => $branch->id,
-            'code' => 'HO',
-            'label' => 'Present',
-            'is_active' => true,
-        ]);
+        AttendanceStatusOption::query()->firstOrCreate(['code' => 'HO'], ['label' => 'Present', 'is_active' => true]);
 
         $operator = User::factory()->create();
         $operator->assignRole('attendance-operator');
@@ -535,12 +515,7 @@ class BiometricDeviceTest extends TestCase
             'shift_id' => $shift->id,
             'effective_from' => '2026-12-01',
         ]);
-        AttendanceStatusOption::query()->create([
-            'branch_id' => $branch->id,
-            'code' => 'HO',
-            'label' => 'Present',
-            'is_active' => true,
-        ]);
+        AttendanceStatusOption::query()->firstOrCreate(['code' => 'HO'], ['label' => 'Present', 'is_active' => true]);
 
         $creator = User::factory()->create();
         $device = BiometricDevice::query()->create([

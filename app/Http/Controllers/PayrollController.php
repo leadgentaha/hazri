@@ -111,11 +111,9 @@ class PayrollController extends Controller
                 $branch->id => BranchPayrollPolicy::forBranch($branch->id),
             ]),
             'statusOptions' => AttendanceStatusOption::query()
-                ->whereIn('branch_id', $branches->pluck('id'))
                 ->where('is_active', true)
                 ->orderBy('label')
-                ->get(['id', 'branch_id', 'code', 'label'])
-                ->groupBy('branch_id'),
+                ->get(['id', 'code', 'label']),
         ]);
     }
 

@@ -18,7 +18,7 @@ if (adjustDialog) {
         const branchId = btn.dataset.branch || '';
         if (statusSelect) {
             [...statusSelect.options].forEach((opt) => {
-                opt.hidden = branchId !== '' && opt.dataset.branch !== branchId;
+                opt.hidden = Boolean(opt.dataset.branch && branchId !== '' && opt.dataset.branch !== branchId);
             });
             statusSelect.value = btn.dataset.status || '';
         }

@@ -220,7 +220,7 @@ class ManualAttendanceWorkflowTest extends TestCase
         }
         $southRecord = AttendanceRecord::query()->create([
             'employee_id' => $south['employee']->id, 'shift_id' => $southShift->id,
-            'status_option_id' => AttendanceStatusOption::query()->where('branch_id', $south['branch']->id)->value('id'),
+            'status_option_id' => AttendanceStatusOption::query()->value('id'),
             'work_date' => '2026-12-07', 'workflow_state' => 'entered',
         ]);
 
@@ -270,12 +270,11 @@ class ManualAttendanceWorkflowTest extends TestCase
 
         $this->actingAs($manager)
             ->post(route('attendance.status-options.store'), [
-                'branch_id' => $organization['branch']->id,
                 'code' => 'PRESENT',
                 'label' => 'Present',
             ])
             ->assertRedirect(route('shifts.index'));
-        $this->assertDatabaseHas('attendance_status_options', ['branch_id' => $organization['branch']->id]);
+        $this->assertDatabaseHas('attendance_status_options', ['code' => 'PRESENT']);
 
         $this->actingAs($manager)
             ->post(route('shifts.assignments.store'), [
@@ -363,11 +362,9 @@ class ManualAttendanceWorkflowTest extends TestCase
 
     private function createStatus(Branch $branch, string $code, string $label): AttendanceStatusOption
     {
-        return AttendanceStatusOption::query()->create([
-            'branch_id' => $branch->id,
-            'code' => $code,
-            'label' => $label,
-            'is_active' => true,
-        ]);
+        return AttendanceStatusOption::query()->firstOrCreate(
+            ['code' => $code],
+            ['label' => $label, 'is_active' => true],
+        );
     }
 }

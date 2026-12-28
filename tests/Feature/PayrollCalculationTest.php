@@ -677,8 +677,8 @@ class PayrollCalculationTest extends TestCase
             'status' => 'approved',
             'submitted_by' => $this->officer->id,
         ]);
-        $present = AttendanceStatusOption::query()->create(['branch_id' => $this->branch->id, 'code' => 'present', 'label' => 'Present', 'is_active' => true]);
-        $absent = AttendanceStatusOption::query()->create(['branch_id' => $this->branch->id, 'code' => 'absent', 'label' => 'Absent', 'is_active' => true]);
+        $present = AttendanceStatusOption::query()->firstOrCreate(['code' => 'present'], ['label' => 'Present', 'is_active' => true]);
+        $absent = AttendanceStatusOption::query()->firstOrCreate(['code' => 'absent'], ['label' => 'Absent', 'is_active' => true]);
 
         // No entry: Sundays 6, 13, 20, 27 and 3 Dec. Leave 14-15. Holiday 25.
         $noRecord = [3, 6, 13, 14, 15, 20, 25, 27];

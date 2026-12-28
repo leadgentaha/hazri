@@ -261,7 +261,7 @@
                     </thead>
                     <tbody class="divide-y divide-rule">
                         @forelse ($records as $record)
-                            @php $editable = $canUpdate && in_array($record->workflow_state, ['entered', 'returned'], true); @endphp
+                            @php $editable = $canUpdate && ($me->hasRole('super-admin') || in_array($record->workflow_state, ['entered', 'returned'], true)); @endphp
                             <tr class="hover:bg-hazri-50/40">
                                 <td class="whitespace-nowrap px-4 py-3 font-medium">{{ $record->work_date->format('j M Y') }}</td>
                                 <td class="px-4 py-3">{{ $record->employee->employee_code }} · {{ $record->employee->full_name }}</td>

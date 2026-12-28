@@ -234,7 +234,7 @@
                             @php
                                 $statusCode = strtolower((string) $record->statusOption->code);
                                 $statusLabelLower = strtolower((string) $record->statusOption->label);
-                                $editable = $canUpdate && in_array($record->workflow_state, ['entered', 'returned'], true);
+                                $editable = $canUpdate && ($me->hasRole('super-admin') || in_array($record->workflow_state, ['entered', 'returned'], true));
                             @endphp
                             <tr class="hover:bg-hazri-50/40 max-md:grid max-md:grid-cols-[auto_1fr_auto] max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-3">
                                 <td class="px-4 py-3 max-md:p-0 max-md:pt-1">

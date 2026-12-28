@@ -143,7 +143,6 @@ class BiometricSyncService
     public function syncLogsToAttendance(BiometricDevice $device, array $logs, int $actorId): array
     {
         $branchOptions = AttendanceStatusOption::query()
-            ->where('branch_id', $device->branch_id)
             ->where('is_active', true)
             ->orderBy('id')
             ->get();

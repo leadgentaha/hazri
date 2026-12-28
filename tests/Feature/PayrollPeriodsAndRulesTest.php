@@ -101,8 +101,8 @@ class PayrollPeriodsAndRulesTest extends TestCase
 
     public function test_rules_page_saves_status_checkboxes_and_keeps_codes_no_longer_in_use(): void
     {
-        AttendanceStatusOption::query()->create(['branch_id' => $this->north->id, 'code' => 'absent', 'label' => 'Absent', 'is_active' => true]);
-        AttendanceStatusOption::query()->create(['branch_id' => $this->north->id, 'code' => 'leave', 'label' => 'On leave', 'is_active' => true]);
+        AttendanceStatusOption::query()->firstOrCreate(['code' => 'absent'], ['label' => 'Absent', 'is_active' => true]);
+        AttendanceStatusOption::query()->firstOrCreate(['code' => 'leave'], ['label' => 'On leave', 'is_active' => true]);
         BranchPayrollPolicy::query()->create([...BranchPayrollPolicy::DEFAULTS, 'branch_id' => $this->north->id, 'off_status_codes' => 'absent,legacy', 'daily_rate_divisor' => 26]);
         $admin = User::factory()->create();
         $admin->assignRole('super-admin');
