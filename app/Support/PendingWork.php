@@ -2,7 +2,6 @@
 
 namespace App\Support;
 
-use App\Models\AttendanceRecord;
 use App\Models\EmployeeAdvance;
 use App\Models\EmployeeLeaveRequest;
 use App\Models\HiringBudget;
@@ -11,7 +10,6 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 
 /**
  * One place listing the work waiting on the signed-in user, limited to what
@@ -52,20 +50,6 @@ class PendingWork
             ? array_values(array_intersect($user->visibleBranchIds(), $branchScope))
             : $user->visibleBranchIds();
         $sections = [];
-
-        foreach (['submitted' => 'attendance.review', 'entered' => 'attendance.submit'] as $state => $permission) {
-            if ($user->can($permission)) {
-                $sections['attendance_'.$state] = AttendanceRecord::query()
-                    ->join('employees', 'employees.id', '=', 'attendance_records.employee_id')
-                    ->join('branches', 'branches.id', '=', 'employees.branch_id')
-                    ->whereIn('employees.branch_id', $branchIds)
-                    ->where('attendance_records.workflow_state', $state)
-                    ->select('attendance_records.work_date', 'employees.branch_id', 'branches.name as branch_name', DB::raw('COUNT(attendance_records.id) as total'))
-                    ->groupBy('attendance_records.work_date', 'employees.branch_id', 'branches.name')
-                    ->orderBy('attendance_records.work_date')
-                    ->limit(self::LIMIT)->get();
-            }
-        }
 
         if ($user->can('leaves.approve')) {
             $sections['leaves'] = EmployeeLeaveRequest::query()->whereIn('branch_id', $branchIds)

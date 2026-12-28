@@ -41,7 +41,8 @@ class ApprovalsInboxTest extends TestCase
         $manager->branches()->attach($north);
 
         $this->actingAs($manager)->get(route('approvals.index'))->assertOk()
-            ->assertSee('Attendance to review')->assertSee('Thu 10 Dec 2026')->assertDontSee('11 Dec 2026')
+            ->assertDontSee('Attendance to review')
+            ->assertDontSee('Attendance to submit')
             ->assertSee('NORTH Employee')->assertDontSee('SOUTH Employee')
             ->assertDontSee('Payroll steps');
 

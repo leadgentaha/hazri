@@ -419,7 +419,9 @@ class AttendanceController extends Controller
                     return false;
                 }
                 $status = AttendanceStatusOption::query()->where('branch_id', $employee->branch_id)
-                    ->where('is_active', true)->whereRaw('LOWER(code) = ?', ['present'])->first();
+                    ->where('is_active', true)
+                    ->where(fn (Builder $q) => $q->whereRaw('LOWER(code) = ?', ['present'])->orWhereRaw('LOWER(label) = ?', ['present']))
+                    ->first();
                 $assigned = $shift->branch_id === $employee->branch_id
                     && ($shift->department_id === null || $shift->department_id === $employee->department_id)
                     && EmployeeShiftAssignment::query()->where('employee_id', $employee->id)->where('shift_id', $shift->id)
