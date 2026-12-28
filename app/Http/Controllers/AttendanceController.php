@@ -75,7 +75,7 @@ class AttendanceController extends Controller
                 'employee.branch:id,name',
                 'employee.department:id,name',
                 'shift:id,code,name',
-                'statusOption:id,branch_id,code,label',
+                'statusOption:id,code,label',
                 'reviewedBy:id,name',
             ])
             ->paginate(25)
